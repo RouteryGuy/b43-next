@@ -83,7 +83,7 @@ with the calibration's results wl holds there (`calres.py`). On 2026-11-19,
 | 13 | 1608/1618 = 99.38% |
 
 What b43 does not make there is the RMWs of unknown purpose of 0x6d1
-(`TODO_LCN.md`).
+(`../../docs/lcn-retrace-todo.md`).
 
 ## The watchdog
 
