@@ -772,31 +772,18 @@ void b43_mhf_maskset(struct b43_wldev *dev, unsigned int slot, u16 mask,
 		b43_mhf_write(dev, slot);
 }
 
-/* Read HostFlags */
+/* The first three words as one value, the B43_HF_* flags */
 u64 b43_hf_read(struct b43_wldev *dev)
 {
-	u64 ret;
-
-	ret = b43_shm_read16(dev, B43_SHM_SHARED, B43_SHM_SH_HOSTF3);
-	ret <<= 16;
-	ret |= b43_shm_read16(dev, B43_SHM_SHARED, B43_SHM_SH_HOSTF2);
-	ret <<= 16;
-	ret |= b43_shm_read16(dev, B43_SHM_SHARED, B43_SHM_SH_HOSTF1);
-
-	return ret;
+	return (u64)dev->mhfs[2] << 32 | (u64)dev->mhfs[1] << 16 |
+	       dev->mhfs[0];
 }
 
-/* Write HostFlags */
 void b43_hf_write(struct b43_wldev *dev, u64 value)
 {
-	u16 lo, mi, hi;
-
-	lo = FIELD_GET(GENMASK_ULL(15, 0), value);
-	mi = FIELD_GET(GENMASK_ULL(31, 16), value);
-	hi = FIELD_GET(GENMASK_ULL(47, 32), value);
-	b43_shm_write16(dev, B43_SHM_SHARED, B43_SHM_SH_HOSTF1, lo);
-	b43_shm_write16(dev, B43_SHM_SHARED, B43_SHM_SH_HOSTF2, mi);
-	b43_shm_write16(dev, B43_SHM_SHARED, B43_SHM_SH_HOSTF3, hi);
+	b43_mhf_maskset(dev, 0, 0, FIELD_GET(GENMASK_ULL(15, 0), value));
+	b43_mhf_maskset(dev, 1, 0, FIELD_GET(GENMASK_ULL(31, 16), value));
+	b43_mhf_maskset(dev, 2, 0, FIELD_GET(GENMASK_ULL(47, 32), value));
 }
 
 void b43_tsf_read(struct b43_wldev *dev, u64 *tsf)
@@ -3674,7 +3661,17 @@ static void b43_bsinit_ac(struct b43_wldev *dev)
 
 static int b43_bsinit(struct b43_wldev *dev)
 {
-	int err = b43_upload_initvals_band(dev);
+	unsigned int slot;
+	int err;
+
+	/*
+	 * brcms_c_ucode_bsinit(): the five words, then the band's initvals.
+	 * The AC-PHY writes its own slots, see b43_phy_ac_op_init().
+	 */
+	if (dev->phy.type != B43_PHYTYPE_AC && !dev->mhf_hold)
+		for (slot = 0; slot < ARRAY_SIZE(b43_hostf_regs); slot++)
+			b43_mhf_write(dev, slot);
+	err = b43_upload_initvals_band(dev);
 
 	if (!err && dev->phy.type == B43_PHYTYPE_AC)
 		b43_bsinit_ac(dev);
@@ -7036,6 +7033,8 @@ static int b43_wireless_core_init(struct b43_wldev *dev)
 	}
 
 	b43dbg(dev->wl, "init: address match and keys\n");
+	/* Wake for every DTIM until mac80211 says otherwise, as brcms_c_init() */
+	b43_set_beacon_listen_interval(dev, 0);
 	b43_upload_card_macaddress(dev);
 	b43_security_init(dev);
 	/* The AC's comes with its PHY's init, see b43_phy_ac_shm_mac_config_block() */

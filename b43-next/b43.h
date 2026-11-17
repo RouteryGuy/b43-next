@@ -1124,8 +1124,7 @@ struct b43_wldev {
 	unsigned int rx_count;
 #endif
 	/*
-	 * Shadow of the five HOSTFn shared-memory words (b43_mhf_maskset()),
-	 * the AC-PHY's: b43_hf_read() and b43_hf_write() go to the cells.
+	 * Shadow of the five HOSTFn shared-memory words (b43_mhf_maskset()).
 	 *
 	 * The stock driver keeps the same shadow and writes the cell only when
 	 * the word changes, with the clock up and on the current band, so an
