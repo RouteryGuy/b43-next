@@ -28,6 +28,16 @@ typedef uint16_t __be16;
  * has identical semantics. */
 #define cpu_to_be16(x) htobe16(x)
 
+/*
+ * The extracted SPROM parser uses the kernel's <linux/bitfield.h>
+ * FIELD_GET() helper.  Keep the harness self-contained while preserving its
+ * mask-and-right-shift semantics.  All parser masks are non-zero constants.
+ */
+#define FIELD_GET(_mask, _reg) \
+	(((_reg) & (_mask)) >> __builtin_ctzll((unsigned long long)(_mask)))
+#define FIELD_PREP(_mask, _val) \
+	((((_val) << __builtin_ctzll((unsigned long long)(_mask))) & (_mask)))
+
 /* ARRAY_SIZE: bcma-next/sprom.c relies on the kernel-wide
  * definition. The compile-time-constant version below is sufficient
  * for the call sites we exercise (BUILD_BUG_ON on r11_pwr_info_offset
