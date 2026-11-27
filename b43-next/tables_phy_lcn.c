@@ -678,34 +678,31 @@ void b43_lcntab_read_bulk(struct b43_wldev *dev, u32 offset,
 	}
 }
 
-void b43_lcntab_write(struct b43_wldev *dev, u32 offset, u32 value)
+/* One element at the table port's address, which then moves to the next */
+static void b43_lcntab_write_data(struct b43_wldev *dev, u32 type, u32 value)
 {
-	u32 type;
-
-	type = offset & B43_LCNTAB_TYPEMASK;
-	offset &= 0xFFFF;
-
 	switch (type) {
 	case B43_LCNTAB_8BIT:
 		B43_WARN_ON(value & ~0xFF);
-		b43_phy_write(dev, B43_PHY_LCN_TABLE_ADDR, offset);
 		b43_phy_write(dev, B43_PHY_LCN_TABLE_DATALO, value);
 		break;
 	case B43_LCNTAB_16BIT:
 		B43_WARN_ON(value & ~0xFFFF);
-		b43_phy_write(dev, B43_PHY_LCN_TABLE_ADDR, offset);
 		b43_phy_write(dev, B43_PHY_LCN_TABLE_DATALO, value);
 		break;
 	case B43_LCNTAB_32BIT:
-		b43_phy_write(dev, B43_PHY_LCN_TABLE_ADDR, offset);
 		b43_phy_write(dev, B43_PHY_LCN_TABLE_DATAHI, value >> 16);
 		b43_phy_write(dev, B43_PHY_LCN_TABLE_DATALO, value & 0xFFFF);
 		break;
 	default:
 		B43_WARN_ON(1);
 	}
+}
 
-	return;
+void b43_lcntab_write(struct b43_wldev *dev, u32 offset, u32 value)
+{
+	b43_phy_write(dev, B43_PHY_LCN_TABLE_ADDR, offset & 0xFFFF);
+	b43_lcntab_write_data(dev, offset & B43_LCNTAB_TYPEMASK, value);
 }
 
 void b43_lcntab_write_bulk(struct b43_wldev *dev, u32 offset,
@@ -726,27 +723,33 @@ void b43_lcntab_write_bulk(struct b43_wldev *dev, u32 offset,
 		case B43_LCNTAB_8BIT:
 			value = *data;
 			data++;
-			B43_WARN_ON(value & ~0xFF);
-			b43_phy_write(dev, B43_PHY_LCN_TABLE_DATALO, value);
 			break;
 		case B43_LCNTAB_16BIT:
 			value = *((u16 *)data);
 			data += 2;
-			B43_WARN_ON(value & ~0xFFFF);
-			b43_phy_write(dev, B43_PHY_LCN_TABLE_DATALO, value);
 			break;
 		case B43_LCNTAB_32BIT:
 			value = *((u32 *)data);
 			data += 4;
-			b43_phy_write(dev, B43_PHY_LCN_TABLE_DATAHI,
-				      value >> 16);
-			b43_phy_write(dev, B43_PHY_LCN_TABLE_DATALO,
-				      value & 0xFFFF);
 			break;
 		default:
-			B43_WARN_ON(1);
+			value = 0;
 		}
+		b43_lcntab_write_data(dev, type, value);
 	}
+}
+
+void b43_lcntab_fill(struct b43_wldev *dev, u32 offset,
+		     unsigned int nr_elements, u32 value)
+{
+	u32 type = offset & B43_LCNTAB_TYPEMASK;
+
+	offset &= ~B43_LCNTAB_TYPEMASK;
+	B43_WARN_ON(offset > 0xFFFF);
+
+	b43_phy_write(dev, B43_PHY_LCN_TABLE_ADDR, offset);
+	while (nr_elements--)
+		b43_lcntab_write_data(dev, type, value);
 }
 
 /**************************************************
