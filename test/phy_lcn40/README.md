@@ -35,17 +35,20 @@ runs the PHY calls of its core in its order, as `../phy_lcn` does in flow
 `full`. Which channel wl's init tunes is not established yet: `LCN_CHANNEL`
 is 1 unless set.
 
-On 2026-11-18, `--min-block 8 --gap-tol 2`:
+On 2026-11-27, `--min-block 8 --gap-tol 2`:
 
 | capture | raw | PHY+radio |
 |---|---|---|
-| attach | 724/32999 = 2.19% | 1888/29903 = 6.31% |
+| attach | 2147/33511 = 6.41% | 3769/29903 = 12.60% |
 
-b43 follows wl through the radio's switch on and the static tables
-(#3395-#5388), then its init stops: what comes next is the TX gain table
-(table 7 from 0xc0). The raw line also counts the PHY_VER reads of the posted
-writes' flush, which fall where wl's do only once b43 counts its flush as wl
-does.
+b43 follows wl through the radio's switch on, the static tables, the TX gain
+table, the switch control table, the power offsets and the PAPD table's clear
+(#3395-#7328), then its init stops: what comes next starts with 0x44a = 0x47
+at #7329. The one op of that stretch b43 does not emit is wl's read and
+write of 0x4e2 (0xff, 0xff) before the switch control table: one sample gives
+neither its mask nor its value. The raw line also counts the PHY_VER reads of
+the posted writes' flush, which fall where wl's do only once b43 counts its
+flush as wl does.
 
 ## Environment
 
