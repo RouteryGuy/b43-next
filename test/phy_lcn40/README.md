@@ -39,16 +39,22 @@ On 2026-11-27, `--min-block 8 --gap-tol 2`:
 
 | capture | raw | PHY+radio |
 |---|---|---|
-| attach | 2147/33511 = 6.41% | 3769/29903 = 12.60% |
+| attach | 2714/33050 = 8.21% | 3874/29903 = 12.96% |
 
 b43 follows wl through the radio's switch on, the static tables, the TX gain
-table, the switch control table, the power offsets and the PAPD table's clear
-(#3395-#7328), then its init stops: what comes next starts with 0x44a = 0x47
-at #7329. The one op of that stretch b43 does not emit is wl's read and
-write of 0x4e2 (0xff, 0xff) before the switch control table: one sample gives
-neither its mask nor its value. The raw line also counts the PHY_VER reads of
-the posted writes' flush, which fall where wl's do only once b43 counts its
-flush as wl does.
+table, the switch control table, the power offsets, the PAPD table's clear,
+the baseband init with the TX gains of index 40 and the 2065's static
+registers (#3395-#7469), then its init stops: what comes next starts with
+the radio's 0x3f and 0x0c and a calibration that polls 0x214 (#7470-#7645).
+
+What b43 does not emit of that stretch: wl's read and write of 0x4e2 (0xff,
+0xff) before the switch control table, which one sample does not tell the
+mask or the value of, and its reads of 0x550, 0xa53 and 0xa52 in the
+baseband init, whose use is not known. The read-modify-writes that change no
+bit on this board go through `b43_phy_lcn40_rewrite()`. The raw line also
+counts the PHY_VER reads of the posted writes' flush and wl's reads of
+MACCTL among the radio's writes, which fall where wl's do only once b43
+counts its flush as wl does.
 
 ## Environment
 
