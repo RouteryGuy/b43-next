@@ -127,9 +127,9 @@ static void b43_phy_lcn40_clear_tx_power_offsets(struct b43_wldev *dev)
 
 /*
  * As the LCN-PHY's, 0x4d0's bit 2 and 0x478's bit 0 with the hardware control
- * as 0x6da's bit 6. To the hardware control, wl writes 0x46e and leaves npt
- * as it is; it sets its mode in one write, with no target, 0x4a9 or 0x525.
- * Leaving the hardware control is not in the capture.
+ * as 0x6da's bit 6, and 0x46e set on entering it and cleared on leaving it.
+ * To the hardware control, wl leaves npt as it is and sets its mode in one
+ * write, with no target, 0x4a9 or 0x525.
  */
 static void b43_phy_lcn40_set_tx_pwr_ctrl(struct b43_wldev *dev, u16 mode)
 {
@@ -144,8 +144,10 @@ static void b43_phy_lcn40_set_tx_pwr_ctrl(struct b43_wldev *dev, u16 mode)
 	if (old == mode)
 		return;
 
-	if (old == B43_LCN_TX_PWR_CTRL_HW)
+	if (old == B43_LCN_TX_PWR_CTRL_HW) {
 		b43_phy_lcn40_clear_tx_power_offsets(dev);
+		b43_phy_write(dev, 0x46e, 0);
+	}
 	if (hw) {
 		b43_phy_maskset(dev, 0x4a4, ~0x1ff, lcn40->tssi_idx);
 		b43_phy_lcn40_rewrite(dev, 0x4a5);
@@ -586,96 +588,6 @@ static void b43_radio_2065_init(struct b43_wldev *dev)
 	b43_phy_lcn40_set_rc_filters(dev, &rccal);
 }
 
-static int b43_phy_lcn40_op_init(struct b43_wldev *dev)
-{
-	b43_phy_set(dev, 0x44a, 0x100);
-	b43_phy_mask(dev, 0x44a, ~0x100);
-
-	b43_phy_lcn40_tables_init(dev);
-	b43_phy_lcn40_baseband_init(dev);
-	b43_radio_2065_init(dev);
-	b43_phy_lcn40_tx_pwr_ctl_init(dev);
-
-	return 0;
-}
-
-static u16 b43_phy_lcn40_op_read(struct b43_wldev *dev, u16 reg)
-{
-	b43_write16f(dev, B43_MMIO_PHY_CONTROL, reg);
-	return b43_read16(dev, B43_MMIO_PHY_DATA);
-}
-
-/* Address and data in one access, as the stock driver writes them */
-static void b43_phy_lcn40_op_write(struct b43_wldev *dev, u16 reg, u16 value)
-{
-	b43_write32(dev, B43_MMIO_PHY_CONTROL, (u32)value << 16 | reg);
-}
-
-static void b43_phy_lcn40_op_maskset(struct b43_wldev *dev, u16 reg, u16 mask,
-				     u16 set)
-{
-	b43_write16f(dev, B43_MMIO_PHY_CONTROL, reg);
-	b43_write16(dev, B43_MMIO_PHY_DATA,
-		    (b43_read16(dev, B43_MMIO_PHY_DATA) & mask) | set);
-}
-
-static u16 b43_phy_lcn40_op_radio_read(struct b43_wldev *dev, u16 reg)
-{
-	b43_write16f(dev, B43_MMIO_RADIO24_CONTROL, reg | 0x200);
-	return b43_read16(dev, B43_MMIO_RADIO24_DATA);
-}
-
-static void b43_phy_lcn40_op_radio_write(struct b43_wldev *dev, u16 reg,
-					 u16 value)
-{
-	b43_write16f(dev, B43_MMIO_RADIO24_CONTROL, reg);
-	b43_write16(dev, B43_MMIO_RADIO24_DATA, value);
-}
-
-/*
- * ChipCommon 0x144 of the BCM43142, as the stock driver changes it with the
- * radio: with bit 30 of 0x140 clear, each register read back
- */
-static void b43_phy_lcn40_cc_0x144_set(struct b43_wldev *dev, u32 set)
-{
-	struct bcmn_drv_cc *cc = &dev->dev->bdev->bus->drv_cc;
-
-	bcmn_cc_mask32(cc, 0x140, ~0x40000000);
-	bcmn_cc_read32(cc, 0x140);
-	bcmn_cc_set32(cc, 0x144, set);
-	bcmn_cc_read32(cc, 0x144);
-	bcmn_cc_set32(cc, 0x140, 0x40000000);
-	bcmn_cc_read32(cc, 0x140);
-}
-
-/* Only the radio's switch on: in the capture the switch off changes no bit */
-static void b43_phy_lcn40_op_software_rfkill(struct b43_wldev *dev,
-					     bool blocked)
-{
-	if (blocked)
-		return;
-
-	b43_phy_set(dev, 0x44a, 0x47);
-	b43_phy_mask(dev, 0x577, ~0x401);
-
-	if (b43_read32(dev, B43_MMIO_MACCTL) & B43_MACCTL_ENABLED)
-		b43err(dev->wl, "MAC not suspended\n");
-
-	b43_phy_lcn40_cc_0x144_set(dev, 0x1000);
-	b43_phy_lcn40_cc_0x144_set(dev, 0x200);
-
-	b43_phy_set(dev, 0x44a, 0x47);
-	b43_phy_mask(dev, 0x44c, ~0x1978);
-	b43_phy_mask(dev, 0x575, ~0x38);
-	b43_phy_mask(dev, 0x4b0, ~0x800);
-	b43_phy_mask(dev, 0x4f9, ~0x8);
-}
-
-/* The stock driver touches no PHY register around its core resets */
-static void b43_phy_lcn40_op_switch_analog(struct b43_wldev *dev, bool on)
-{
-}
-
 /**************************************************
  * Channel switch.
  **************************************************/
@@ -1024,6 +936,10 @@ static void b43_phy_lcn40_temp_sense(struct b43_wldev *dev)
 	b43_phy_lcn40_rewrite(dev, 0x50c);
 	for (i = 0; i < ARRAY_SIZE(save_phy); i++)
 		b43_phy_write(dev, save_phy[i], phy[i]);
+
+	/* wl reads the frame count again after every sense */
+	lcn40->tssi_tx_cnt = b43_shm_read16(dev, B43_SHM_SHARED,
+					    B43_SHM_SH_TXALLFRM);
 }
 
 static int b43_phy_lcn40_set_channel(struct b43_wldev *dev,
@@ -1054,10 +970,124 @@ static int b43_phy_lcn40_set_channel(struct b43_wldev *dev,
 	b43_phy_lcn40_set_channel_tweaks(dev, freq, ci);
 	b43_phy_lcn40_chan_rf_setup(dev);
 	b43_phy_lcn40_temp_sense(dev);
-	/* wl reads the frame count again after every switch */
-	dev->phy.lcn40->tssi_tx_cnt = b43_shm_read16(dev, B43_SHM_SHARED,
-						     B43_SHM_SH_TXALLFRM);
 	return 0;
+}
+
+/*
+ * What wl does after the init's channel switch, before its calibrations:
+ * 0xa00 and 0x440's bit 0 off, 0x410's bit 7 on, the PLL's update requested
+ * with its control 0 rewritten, as the LCN-PHY's tweaks, then a temperature
+ * sense. What wl reads 0x4a4 for first is not known.
+ */
+static void b43_phy_lcn40_post_switch(struct b43_wldev *dev)
+{
+	struct bcmn_drv_cc *cc = &dev->dev->bdev->bus->drv_cc;
+
+	b43_phy_read(dev, 0x4a4);
+	b43_phy_write(dev, 0xa00, 0);
+	b43_phy_mask(dev, 0x440, ~0x1);
+	b43_phy_set(dev, 0x440, 0x1);
+	b43_phy_mask(dev, 0x440, ~0x1);
+	b43_phy_set(dev, 0x410, 0x80);
+	bcmn_chipco_pll_maskset(cc, 0, ~0, 0);
+	bcmn_cc_set32(cc, BCMN_CC_PMU_CTL, 0x400);
+	b43_phy_lcn40_temp_sense(dev);
+}
+
+static int b43_phy_lcn40_op_init(struct b43_wldev *dev)
+{
+	int err;
+
+	b43_phy_set(dev, 0x44a, 0x100);
+	b43_phy_mask(dev, 0x44a, ~0x100);
+
+	b43_phy_lcn40_tables_init(dev);
+	b43_phy_lcn40_baseband_init(dev);
+	b43_radio_2065_init(dev);
+	b43_phy_lcn40_tx_pwr_ctl_init(dev);
+
+	err = b43_switch_channel(dev, dev->phy.channel);
+	if (err)
+		return err;
+	b43_phy_lcn40_post_switch(dev);
+	return 0;
+}
+
+static u16 b43_phy_lcn40_op_read(struct b43_wldev *dev, u16 reg)
+{
+	b43_write16f(dev, B43_MMIO_PHY_CONTROL, reg);
+	return b43_read16(dev, B43_MMIO_PHY_DATA);
+}
+
+/* Address and data in one access, as the stock driver writes them */
+static void b43_phy_lcn40_op_write(struct b43_wldev *dev, u16 reg, u16 value)
+{
+	b43_write32(dev, B43_MMIO_PHY_CONTROL, (u32)value << 16 | reg);
+}
+
+static void b43_phy_lcn40_op_maskset(struct b43_wldev *dev, u16 reg, u16 mask,
+				     u16 set)
+{
+	b43_write16f(dev, B43_MMIO_PHY_CONTROL, reg);
+	b43_write16(dev, B43_MMIO_PHY_DATA,
+		    (b43_read16(dev, B43_MMIO_PHY_DATA) & mask) | set);
+}
+
+static u16 b43_phy_lcn40_op_radio_read(struct b43_wldev *dev, u16 reg)
+{
+	b43_write16f(dev, B43_MMIO_RADIO24_CONTROL, reg | 0x200);
+	return b43_read16(dev, B43_MMIO_RADIO24_DATA);
+}
+
+static void b43_phy_lcn40_op_radio_write(struct b43_wldev *dev, u16 reg,
+					 u16 value)
+{
+	b43_write16f(dev, B43_MMIO_RADIO24_CONTROL, reg);
+	b43_write16(dev, B43_MMIO_RADIO24_DATA, value);
+}
+
+/*
+ * ChipCommon 0x144 of the BCM43142, as the stock driver changes it with the
+ * radio: with bit 30 of 0x140 clear, each register read back
+ */
+static void b43_phy_lcn40_cc_0x144_set(struct b43_wldev *dev, u32 set)
+{
+	struct bcmn_drv_cc *cc = &dev->dev->bdev->bus->drv_cc;
+
+	bcmn_cc_mask32(cc, 0x140, ~0x40000000);
+	bcmn_cc_read32(cc, 0x140);
+	bcmn_cc_set32(cc, 0x144, set);
+	bcmn_cc_read32(cc, 0x144);
+	bcmn_cc_set32(cc, 0x140, 0x40000000);
+	bcmn_cc_read32(cc, 0x140);
+}
+
+/* Only the radio's switch on: in the capture the switch off changes no bit */
+static void b43_phy_lcn40_op_software_rfkill(struct b43_wldev *dev,
+					     bool blocked)
+{
+	if (blocked)
+		return;
+
+	b43_phy_set(dev, 0x44a, 0x47);
+	b43_phy_mask(dev, 0x577, ~0x401);
+
+	if (b43_read32(dev, B43_MMIO_MACCTL) & B43_MACCTL_ENABLED)
+		b43err(dev->wl, "MAC not suspended\n");
+
+	b43_phy_lcn40_cc_0x144_set(dev, 0x1000);
+	b43_phy_lcn40_cc_0x144_set(dev, 0x200);
+
+	b43_phy_set(dev, 0x44a, 0x47);
+	b43_phy_mask(dev, 0x44c, ~0x1978);
+	b43_phy_mask(dev, 0x575, ~0x38);
+	b43_phy_mask(dev, 0x4b0, ~0x800);
+	b43_phy_mask(dev, 0x4f9, ~0x8);
+}
+
+/* The stock driver touches no PHY register around its core resets */
+static void b43_phy_lcn40_op_switch_analog(struct b43_wldev *dev, bool on)
+{
 }
 
 static int b43_phy_lcn40_op_switch_channel(struct b43_wldev *dev,
