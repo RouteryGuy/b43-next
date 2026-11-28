@@ -91,7 +91,7 @@ static void b43_phy_lcn40_baseband_init(struct b43_wldev *dev)
 	b43_phy_set(dev, 0x44b, 0x8);
 	for (i = 0; i < ARRAY_SIZE(rf_overrides); i++)
 		b43_phy_write(dev, rf_overrides[i], 0);
-	b43_phy_maskset(dev, 0x534, ~0x1f, 0x12);
+	b43_phy_maskset(dev, 0x534, ~0x1e, 0x12);
 	b43_phy_set(dev, 0x4e4, 0x600);
 	b43_radio_set(dev, 0x0ca, 0x8);
 	b43_radio_write(dev, 0x083, 0x0750);
