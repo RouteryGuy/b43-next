@@ -7,6 +7,10 @@
 struct b43_phy_lcn40 {
 	/* The TX power table's index the gains are at */
 	u8 tx_pwr_curr_idx;
+	/* The hardware control's start index, in half steps */
+	u16 tssi_idx;
+	/* Frames transmitted when the hardware control came on */
+	u16 tssi_tx_cnt;
 };
 
 struct b43_phy_operations;

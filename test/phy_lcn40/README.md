@@ -39,15 +39,16 @@ On 2026-11-27, `--min-block 8 --gap-tol 2`:
 
 | capture | raw | PHY+radio |
 |---|---|---|
-| attach | 3906/33415 = 11.69% | 5388/29903 = 18.02% |
+| attach | 3928/33415 = 11.76% | 5410/29903 = 18.09% |
 
 b43 follows wl through the radio's switch on, the static tables, the TX gain
 table, the switch control table, the power offsets, the PAPD table's clear,
 the baseband init with the TX gains of index 40, the 2065's static registers,
 its RC calibration's three passes, the filters' codes from it, the clear of
-the TX power offsets, the idle TSSI estimate and the power of each TSSI
-(#3395-#9176), then its init stops: what comes next starts with 0x4d0
-(#9177).
+the TX power offsets, the idle TSSI estimate, the power of each TSSI and the
+hardware power control on (#3395-#9219): the PHY's init. b43's channel
+switch, which follows, is not there yet; wl's starts with its write of the
+channel to the SHM (#9220).
 
 Of that stretch b43 leaves out wl's write of 0x40 after the first pass of the
 RC calibration (0xc to 0x3) and its writes of 0x53c and 0x53d (0x0b8e and

@@ -18,7 +18,6 @@
 
 
 /* Where the hardware control starts from, as wl */
-#define B43_LCN_TX_PWR_CTRL_START_IDX		180
 #define B43_LCN_TX_PWR_CTRL_START_NPT		0
 /* The packets from the first target on, and the most the watchdog sets */
 #define B43_LCN_TX_PWR_CTRL_RESET_NPT		1
