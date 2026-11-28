@@ -38,10 +38,10 @@ static void bcmn_pcie_mdio_set_phy(struct bcmn_drv_pci *pc, u16 phy)
 
 	v = BCMN_CORE_PCI_MDIODATA_START;
 	v |= BCMN_CORE_PCI_MDIODATA_WRITE;
-	v |= (BCMN_CORE_PCI_MDIODATA_DEV_ADDR <<
-	      BCMN_CORE_PCI_MDIODATA_DEVADDR_SHF);
-	v |= (BCMN_CORE_PCI_MDIODATA_BLK_ADDR <<
-	      BCMN_CORE_PCI_MDIODATA_REGADDR_SHF);
+	v |= FIELD_PREP(BCMN_CORE_PCI_MDIODATA_DEVADDR_MASK,
+			BCMN_CORE_PCI_MDIODATA_DEV_ADDR);
+	v |= FIELD_PREP(BCMN_CORE_PCI_MDIODATA_REGADDR_MASK,
+			BCMN_CORE_PCI_MDIODATA_BLK_ADDR);
 	v |= BCMN_CORE_PCI_MDIODATA_TA;
 	v |= (phy << 4);
 	pcicore_write32(pc, BCMN_CORE_PCI_MDIO_DATA, v);
@@ -67,12 +67,12 @@ static u16 bcmn_pcie_mdio_read(struct bcmn_drv_pci *pc, u16 device, u8 address)
 	if (pc->core->id.rev >= 10) {
 		max_retries = 200;
 		bcmn_pcie_mdio_set_phy(pc, device);
-		v = (BCMN_CORE_PCI_MDIODATA_DEV_ADDR <<
-		     BCMN_CORE_PCI_MDIODATA_DEVADDR_SHF);
-		v |= (address << BCMN_CORE_PCI_MDIODATA_REGADDR_SHF);
+		v = FIELD_PREP(BCMN_CORE_PCI_MDIODATA_DEVADDR_MASK,
+			       BCMN_CORE_PCI_MDIODATA_DEV_ADDR);
+		v |= FIELD_PREP(BCMN_CORE_PCI_MDIODATA_REGADDR_MASK, address);
 	} else {
-		v = (device << BCMN_CORE_PCI_MDIODATA_DEVADDR_SHF_OLD);
-		v |= (address << BCMN_CORE_PCI_MDIODATA_REGADDR_SHF_OLD);
+		v = FIELD_PREP(BCMN_CORE_PCI_MDIODATA_DEVADDR_MASK_OLD, device);
+		v |= FIELD_PREP(BCMN_CORE_PCI_MDIODATA_REGADDR_MASK_OLD, address);
 	}
 
 	v |= BCMN_CORE_PCI_MDIODATA_START;
@@ -107,12 +107,12 @@ static void bcmn_pcie_mdio_write(struct bcmn_drv_pci *pc, u16 device,
 	if (pc->core->id.rev >= 10) {
 		max_retries = 200;
 		bcmn_pcie_mdio_set_phy(pc, device);
-		v = (BCMN_CORE_PCI_MDIODATA_DEV_ADDR <<
-		     BCMN_CORE_PCI_MDIODATA_DEVADDR_SHF);
-		v |= (address << BCMN_CORE_PCI_MDIODATA_REGADDR_SHF);
+		v = FIELD_PREP(BCMN_CORE_PCI_MDIODATA_DEVADDR_MASK,
+			       BCMN_CORE_PCI_MDIODATA_DEV_ADDR);
+		v |= FIELD_PREP(BCMN_CORE_PCI_MDIODATA_REGADDR_MASK, address);
 	} else {
-		v = (device << BCMN_CORE_PCI_MDIODATA_DEVADDR_SHF_OLD);
-		v |= (address << BCMN_CORE_PCI_MDIODATA_REGADDR_SHF_OLD);
+		v = FIELD_PREP(BCMN_CORE_PCI_MDIODATA_DEVADDR_MASK_OLD, device);
+		v |= FIELD_PREP(BCMN_CORE_PCI_MDIODATA_REGADDR_MASK_OLD, address);
 	}
 
 	v |= BCMN_CORE_PCI_MDIODATA_START;

@@ -64,13 +64,9 @@ struct pci_dev;
 #define BCMN_CORE_PCI_MDIO_DATA			0x012c	/* Data to the mdio access */
 #define  BCMN_CORE_PCI_MDIODATA_MASK		0x0000ffff /* data 2 bytes */
 #define  BCMN_CORE_PCI_MDIODATA_TA		0x00020000 /* Turnaround */
-#define  BCMN_CORE_PCI_MDIODATA_REGADDR_SHF_OLD	18	/* Regaddr shift (rev < 10) */
 #define  BCMN_CORE_PCI_MDIODATA_REGADDR_MASK_OLD	0x003c0000 /* Regaddr Mask (rev < 10) */
-#define  BCMN_CORE_PCI_MDIODATA_DEVADDR_SHF_OLD	22	/* Physmedia devaddr shift (rev < 10) */
 #define  BCMN_CORE_PCI_MDIODATA_DEVADDR_MASK_OLD	0x0fc00000 /* Physmedia devaddr Mask (rev < 10) */
-#define  BCMN_CORE_PCI_MDIODATA_REGADDR_SHF	18	/* Regaddr shift */
 #define  BCMN_CORE_PCI_MDIODATA_REGADDR_MASK	0x007c0000 /* Regaddr Mask */
-#define  BCMN_CORE_PCI_MDIODATA_DEVADDR_SHF	23	/* Physmedia devaddr shift */
 #define  BCMN_CORE_PCI_MDIODATA_DEVADDR_MASK	0x0f800000 /* Physmedia devaddr Mask */
 #define  BCMN_CORE_PCI_MDIODATA_WRITE		0x10000000 /* write Transaction */
 #define  BCMN_CORE_PCI_MDIODATA_READ		0x20000000 /* Read Transaction */

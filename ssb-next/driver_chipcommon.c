@@ -173,13 +173,13 @@ static int chipco_pctl_clockfreqlimit(struct ssbn_chipcommon *cc, int get_max)
 		case SSBN_CHIPCO_CLKSRC_XTALOS:
 		case SSBN_CHIPCO_CLKSRC_PCI:
 			tmp = chipco_read32(cc, SSBN_CHIPCO_SLOWCLKCTL);
-			divisor = (tmp >> 16) + 1;
+			divisor = FIELD_GET(SSBN_CHIPCO_SLOWCLKCTL_CLKDIV, tmp) + 1;
 			divisor *= 4;
 			break;
 		}
 	} else {
 		tmp = chipco_read32(cc, SSBN_CHIPCO_SYSCLKCTL);
-		divisor = (tmp >> 16) + 1;
+		divisor = FIELD_GET(SSBN_CHIPCO_SYSCLKCTL_CLKDIV, tmp) + 1;
 		divisor *= 4;
 	}
 

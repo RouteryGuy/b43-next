@@ -17,11 +17,8 @@
 #define SSBN_CHIPCO_CHIPID		0x0000
 #define  SSBN_CHIPCO_IDMASK		0x0000FFFF
 #define  SSBN_CHIPCO_REVMASK		0x000F0000
-#define  SSBN_CHIPCO_REVSHIFT		16
 #define  SSBN_CHIPCO_PACKMASK		0x00F00000
-#define  SSBN_CHIPCO_PACKSHIFT		20
 #define  SSBN_CHIPCO_NRCORESMASK		0x0F000000
-#define  SSBN_CHIPCO_NRCORESSHIFT	24
 #define SSBN_CHIPCO_CAP	 		0x0004		/* Capabilities */
 #define  SSBN_CHIPCO_CAP_NRUART		0x00000003	/* # of UARTs */
 #define  SSBN_CHIPCO_CAP_MIPSEB		0x00000004	/* MIPS in BigEndian Mode */
@@ -164,7 +161,6 @@
 #define  SSBN_CHIPCO_SLOWCLKCTL_ENXTAL	0x00002000	/* XtalControlEn, 1/0: power logic does/doesn't disable crystal when appropriate */
 #define  SSBN_CHIPCO_SLOWCLKCTL_XTALPU	0x00004000	/* XtalPU (RO), 1/0: crystal running/disabled */
 #define  SSBN_CHIPCO_SLOWCLKCTL_CLKDIV	0xFFFF0000	/* ClockDivider (SlowClk = 1/(4+divisor)) */
-#define  SSBN_CHIPCO_SLOWCLKCTL_CLKDIV_SHIFT	16
 #define SSBN_CHIPCO_SYSCLKCTL		0x00C0		/* Rev >= 3 only */
 #define	 SSBN_CHIPCO_SYSCLKCTL_IDLPEN	0x00000001	/* ILPen: Enable Idle Low Power */
 #define	 SSBN_CHIPCO_SYSCLKCTL_ALPEN	0x00000002	/* ALPen: Enable Active Low Power */
@@ -172,7 +168,6 @@
 #define	 SSBN_CHIPCO_SYSCLKCTL_FORCEALP	0x00000008	/* Force ALP (or HT if ALPen is not set */
 #define	 SSBN_CHIPCO_SYSCLKCTL_FORCEHT	0x00000010	/* Force HT */
 #define  SSBN_CHIPCO_SYSCLKCTL_CLKDIV	0xFFFF0000	/* ClkDiv  (ILP = 1/(4+divisor)) */
-#define  SSBN_CHIPCO_SYSCLKCTL_CLKDIV_SHIFT	16
 #define SSBN_CHIPCO_CLKSTSTR		0x00C4		/* Rev >= 3 only */
 #define SSBN_CHIPCO_PCMCIA_CFG		0x0100
 #define SSBN_CHIPCO_PCMCIA_MEMWAIT	0x0104
