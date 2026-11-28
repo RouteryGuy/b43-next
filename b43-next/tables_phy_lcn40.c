@@ -3,11 +3,11 @@
  * Broadcom B43 wireless driver
  *
  * The LCN40-PHY's tables, as the stock driver loads them on the BCM43142.
- * The table port is the LCN-PHY's, and so are four of the tables.
+ * The table port and four of the tables are shared with the LCN-PHY.
  */
 
 #include "b43.h"
-#include "tables_phy_lcn.h"
+#include "tables_phy_lcn_common.h"
 #include "tables_phy_lcn40.h"
 
 static const u16 b43_lcn40tab_0x02[] = {

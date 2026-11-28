@@ -7,9 +7,9 @@
  */
 
 #include "b43.h"
-#include "phy_lcn.h"
+#include "phy_lcn_common.h"
 #include "phy_lcn40.h"
-#include "tables_phy_lcn.h"
+#include "tables_phy_lcn_common.h"
 #include "tables_phy_lcn40.h"
 
 static int b43_phy_lcn40_op_allocate(struct b43_wldev *dev)
