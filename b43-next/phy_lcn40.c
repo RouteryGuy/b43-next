@@ -211,6 +211,27 @@ static bool b43_radio_2065_rccal(struct b43_wldev *dev,
 	return ok;
 }
 
+/*
+ * The filters' RC codes, three 5-bit fields in 0x933-0x936 and two in 0x937
+ * as the LCN-PHY's default (brcmsmac's wlc_lcnphy_rc_cal()), but measured:
+ * the first pass's code in bits 8-12 of the code register, the second's in
+ * bits 0-4, unscaled as the N-PHY's from the 2057. Which field takes which
+ * is fitted on the HP 2230's one calibration (7 and 8): a unit whose two
+ * codes differ otherwise would confirm it.
+ */
+static void b43_phy_lcn40_set_rc_filters(struct b43_wldev *dev,
+					 const struct b43_radio_2065_rccal *rccal)
+{
+	u16 c0 = (rccal->code[0] >> 8) & 0x1f;
+	u16 c1 = rccal->code[1] & 0x1f;
+
+	b43_phy_write(dev, 0x933, c0 << 10 | c0 << 5 | c0);
+	b43_phy_write(dev, 0x934, c0 << 10 | c0 << 5 | c0);
+	b43_phy_write(dev, 0x935, c1 << 10 | c0 << 5 | c0);
+	b43_phy_write(dev, 0x936, c1 << 10 | c1 << 5 | c1);
+	b43_phy_write(dev, 0x937, c0 << 5 | c0);
+}
+
 static void b43_radio_2065_init(struct b43_wldev *dev)
 {
 	static const struct { u16 reg; u16 val; } regs[] = {
@@ -241,6 +262,7 @@ static void b43_radio_2065_init(struct b43_wldev *dev)
 	b43_radio_set(dev, 0x002, 0x10);
 
 	b43_radio_2065_rccal(dev, &rccal);
+	b43_phy_lcn40_set_rc_filters(dev, &rccal);
 }
 
 static int b43_phy_lcn40_op_init(struct b43_wldev *dev)

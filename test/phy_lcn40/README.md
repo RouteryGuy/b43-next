@@ -39,23 +39,24 @@ On 2026-11-27, `--min-block 8 --gap-tol 2`:
 
 | capture | raw | PHY+radio |
 |---|---|---|
-| attach | 2938/33004 = 8.90% | 4052/29903 = 13.55% |
+| attach | 2943/33004 = 8.92% | 4057/29903 = 13.57% |
 
 b43 follows wl through the radio's switch on, the static tables, the TX gain
 table, the switch control table, the power offsets, the PAPD table's clear,
-the baseband init with the TX gains of index 40, the 2065's static registers
-and its RC calibration's three passes (#3395-#7645), then its init stops:
-what comes next is the filters wl sets from the calibration, 0x933-0x937
-and 0x53c-0x53d (#7646).
+the baseband init with the TX gains of index 40, the 2065's static registers,
+its RC calibration's three passes and the filters' codes from it
+(#3395-#7650), then its init stops at wl's writes of 0x53c and 0x53d (#7651).
 
 Of that stretch b43 leaves out only wl's write of 0x40 after the first pass
-of the RC calibration (0xc to 0x3), from which result is not known. wl's
-reads and read-modify-writes whose use is not known are kept: the
-read-modify-writes that change no bit on this board go through
-`b43_phy_lcn40_rewrite()` and `b43_radio_2065_rewrite()`, those that do
-change bits mask the bits they change. The raw line also counts the PHY_VER
-reads of the posted writes' flush and wl's reads of MACCTL among the radio's
-writes, which fall where wl's do only once b43 counts its flush as wl does.
+of the RC calibration (0xc to 0x3), from which result is not known. Which of
+the two codes goes in which field of 0x933-0x937 is fitted on this board's
+one calibration, where they are 7 and 8. wl's reads and read-modify-writes
+whose use is not known are kept: the read-modify-writes that change no bit on
+this board go through `b43_phy_lcn40_rewrite()` and
+`b43_radio_2065_rewrite()`, those that do change bits mask the bits they
+change. The raw line also counts the PHY_VER reads of the posted writes'
+flush and wl's reads of MACCTL among the radio's writes, which fall where
+wl's do only once b43 counts its flush as wl does.
 
 ## Environment
 
