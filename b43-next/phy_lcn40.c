@@ -30,7 +30,7 @@ static void b43_phy_lcn40_op_prepare_structs(struct b43_wldev *dev)
  * wl's read and write back of a register no bit of which changes on the
  * HP 2230: which bits it means is not known
  */
-static void b43_phy_lcn40_rewrite(struct b43_wldev *dev, u16 reg)
+void b43_phy_lcn40_rewrite(struct b43_wldev *dev, u16 reg)
 {
 	b43_phy_set(dev, reg, 0);
 }
@@ -90,8 +90,8 @@ static void b43_phy_lcn40_load_tx_pwr_index(struct b43_wldev *dev, u8 index)
 }
 
 /*
- * The RF overrides cleared, then the TX gains of index 40. wl reads 0x550,
- * 0xa53 and 0xa52 between the two writes of 0x472, for what is not known.
+ * The RF overrides cleared, then the TX gains of index 40. What wl reads
+ * 0x550, 0xa53 and 0xa52 for is not known.
  */
 static void b43_phy_lcn40_baseband_init(struct b43_wldev *dev)
 {
@@ -125,6 +125,9 @@ static void b43_phy_lcn40_baseband_init(struct b43_wldev *dev)
 
 	b43_phy_lcn40_rewrite(dev, 0x574);
 	b43_phy_lcn40_rewrite(dev, 0x472);
+	b43_phy_read(dev, 0x550);
+	b43_phy_read(dev, 0xa53);
+	b43_phy_read(dev, 0xa52);
 	b43_phy_lcn40_rewrite(dev, 0x472);
 	b43_phy_lcn40_rewrite(dev, 0x432);
 	b43_phy_lcn40_rewrite(dev, 0xa57);
@@ -140,9 +143,10 @@ struct b43_radio_2065_rccal {
 /*
  * The RC calibration: three passes of the engine, as the 2057's and the
  * 2069's. After each, wl reads the status once more, then the code, the
- * status or both. Left out, as what they are for is not known: wl's reads
- * of 0x40 and of the code before the first pass, and after it its write of
- * 0x40 (0xc to 0x3 on the HP 2230) and another read of the code.
+ * status or both. What it reads 0x40 and the code for before the first pass
+ * is not known, nor where its write of 0x40 after the first comes from (0xc
+ * to 0x3 on the HP 2230): the write is left out, the read of the code that
+ * follows it is not.
  */
 static bool b43_radio_2065_rccal(struct b43_wldev *dev,
 				 struct b43_radio_2065_rccal *res)
@@ -160,7 +164,9 @@ static bool b43_radio_2065_rccal(struct b43_wldev *dev,
 
 	memset(res, 0, sizeof(*res));
 
+	b43_radio_read(dev, 0x040);
 	b43_radio_set(dev, R2065_RCCAL_CFG, R2065_RCCAL_CFG_INIT);
+	b43_radio_read(dev, R2065_RCCAL_CODE);
 	b43_radio_mask(dev, R2065_RCCAL_KICK, ~R2065_RCCAL_KICK_GO);
 	b43_radio_mask(dev, R2065_RCCAL_CFG, ~R2065_RCCAL_CFG_START);
 	b43_radio_set(dev, R2065_RCCAL_CFG, R2065_RCCAL_CFG_START);
@@ -192,6 +198,8 @@ static bool b43_radio_2065_rccal(struct b43_wldev *dev,
 		b43_radio_read(dev, R2065_RCCAL_STAT);
 		if (passes[i].code)
 			res->code[i] = b43_radio_read(dev, R2065_RCCAL_CODE);
+		if (!i)
+			b43_radio_read(dev, R2065_RCCAL_CODE);
 		if (passes[i].stat)
 			res->stat[i] = b43_radio_read(dev, R2065_RCCAL_STAT);
 

@@ -7,6 +7,7 @@
  */
 
 #include "b43.h"
+#include "phy_lcn40.h"
 #include "tables_phy_lcn_common.h"
 #include "tables_phy_lcn40.h"
 
@@ -358,6 +359,7 @@ void b43_phy_lcn40_tables_init(struct b43_wldev *dev)
 	lcn40tab_upload(dev, B43_LCNTAB32(0x0b, 0), b43_lcn40tab_0x0b);
 
 	b43_lcn40tab_load_tx_gain(dev);
+	b43_phy_lcn40_rewrite(dev, 0x4e2);
 	lcn40tab_upload(dev, B43_LCNTAB16(0x0f, 0), b43_lcn40tab_sw_ctl);
 	b43_lcn40tab_load_rfpower(dev);
 	/* The PAPD compensation table cleared */
