@@ -291,16 +291,31 @@ static const u16 b43_lcn40tab_sw_ctl[] = {
 #define lcn40tab_upload(dev, offset, data) \
 	b43_lcntab_write_bulk(dev, offset, ARRAY_SIZE(data), data)
 
-/* wl writes table 7, the TX power control's, with bit 3 of 0x44b set */
-static void b43_lcn40tab_txpwr_write(struct b43_wldev *dev, u16 offset,
-				     unsigned int nr_elements, const u32 *data)
+/*
+ * Bit 3 of 0x44b, which wl sets around some of its writes of table 7, the
+ * TX power control's
+ */
+u16 b43_lcn40tab_txpwr_lock(struct b43_wldev *dev)
 {
 	u16 save = b43_phy_read(dev, 0x44b);
 
 	b43_phy_set(dev, 0x44b, 0x8);
+	return save;
+}
+
+void b43_lcn40tab_txpwr_unlock(struct b43_wldev *dev, u16 save)
+{
+	b43_phy_write(dev, 0x44b, save);
+}
+
+static void b43_lcn40tab_txpwr_write(struct b43_wldev *dev, u16 offset,
+				     unsigned int nr_elements, const u32 *data)
+{
+	u16 save = b43_lcn40tab_txpwr_lock(dev);
+
 	b43_lcntab_write_bulk(dev, B43_LCNTAB32(0x7, offset), nr_elements,
 			      data);
-	b43_phy_write(dev, 0x44b, save);
+	b43_lcn40tab_txpwr_unlock(dev, save);
 }
 
 /* The gains at 0xc0, their bb_mult over the I/Q coefficients at 0x140 */

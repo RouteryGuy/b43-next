@@ -89,6 +89,28 @@ static void b43_phy_lcn40_load_tx_pwr_index(struct b43_wldev *dev, u8 index)
 		8 * b43_lcntab_read(dev, B43_LCNTAB32(0x7, 0x240 + index)));
 }
 
+static void b43_phy_lcn40_set_tx_pwr_by_index(struct b43_wldev *dev, u8 index)
+{
+	b43_phy_lcn40_tx_pwr_ctrl_off(dev);
+	b43_phy_lcn40_load_tx_pwr_index(dev, index);
+	b43_phy_lcn40_rewrite(dev, 0x574);
+}
+
+/* As the LCN-PHY's, with the rates' 20 offsets and wl's 0x44b around each */
+static void b43_phy_lcn40_clear_tx_power_offsets(struct b43_wldev *dev)
+{
+	u16 save;
+
+	save = b43_lcn40tab_txpwr_lock(dev);
+	b43_lcntab_fill(dev, B43_LCNTAB32(0x7, B43_LCN_TX_PWR_CTRL_RATE_OFFSET),
+			B43_LCN_TX_PWR_RATES, 0);
+	b43_lcn40tab_txpwr_unlock(dev, save);
+
+	save = b43_lcn40tab_txpwr_lock(dev);
+	b43_lcntab_fill(dev, B43_LCNTAB32(0x7, 0x80), 64, 0);
+	b43_lcn40tab_txpwr_unlock(dev, save);
+}
+
 /*
  * The RF overrides cleared, then the TX gains of index 40. What wl reads
  * 0x550, 0xa53 and 0xa52 for is not known.
@@ -120,10 +142,8 @@ static void b43_phy_lcn40_baseband_init(struct b43_wldev *dev)
 	b43_phy_set(dev, 0x6d1, 0x80);
 	b43_phy_lcn40_rewrite(dev, 0x448);
 	b43_phy_lcn40_rewrite(dev, 0x448);
-	b43_phy_lcn40_tx_pwr_ctrl_off(dev);
-	b43_phy_lcn40_load_tx_pwr_index(dev, 40);
+	b43_phy_lcn40_set_tx_pwr_by_index(dev, 40);
 
-	b43_phy_lcn40_rewrite(dev, 0x574);
 	b43_phy_lcn40_rewrite(dev, 0x472);
 	b43_phy_read(dev, 0x550);
 	b43_phy_read(dev, 0xa53);
@@ -273,6 +293,7 @@ static int b43_phy_lcn40_op_init(struct b43_wldev *dev)
 	b43_phy_lcn40_tables_init(dev);
 	b43_phy_lcn40_baseband_init(dev);
 	b43_radio_2065_init(dev);
+	b43_phy_lcn40_clear_tx_power_offsets(dev);
 
 	b43err(dev->wl, "LCN40-PHY: init incomplete\n");
 	return -EOPNOTSUPP;

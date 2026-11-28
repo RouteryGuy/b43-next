@@ -14,4 +14,8 @@
 #define B43_LCN_TX_PWR_CTRL_OFF			0x0000
 #define B43_LCN_TX_PWR_CTRL_HW			0xe000
 
+/* The offsets from the target of the 4 CCK, 8 OFDM and 8 MCS rates */
+#define B43_LCN_TX_PWR_CTRL_RATE_OFFSET		0x340
+#define B43_LCN_TX_PWR_RATES			20
+
 #endif /* B43_PHY_LCN_COMMON_H_ */

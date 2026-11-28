@@ -24,10 +24,6 @@
 #define B43_LCN_TX_PWR_CTRL_RESET_NPT		1
 #define B43_LCN_TX_PWR_CTRL_MAX_NPT		2
 
-/* The offsets from the target of the 4 CCK, 8 OFDM and 8 MCS rates */
-#define B43_LCN_TX_PWR_CTRL_RATE_OFFSET		0x340
-#define B43_LCN_TX_PWR_RATES			20
-
 struct b43_phy_lcn {
 	bool hw_pwr_ctl;
 	bool hw_pwr_ctl_capable;
