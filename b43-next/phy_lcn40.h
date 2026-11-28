@@ -11,7 +11,11 @@ struct b43_phy_lcn40 {
 	u16 tssi_idx;
 	/* Frames transmitted when the hardware control came on */
 	u16 tssi_tx_cnt;
+	/* The temperature sense's values, 0x476, 0x477, 0x479 and 0x47a */
+	u16 sense[4];
 };
+
+#define B43_LCN40_SENSE(i)	(0x476 + (i) + ((i) >= 2))
 
 struct b43_phy_operations;
 extern const struct b43_phy_operations b43_phyops_lcn40;

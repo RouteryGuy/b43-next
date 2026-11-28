@@ -28,4 +28,13 @@ static inline s32 b43_lcn_tssi2dbm(s32 tssi, s32 a1, s32 b0, s32 b1)
 	return (2 * b + a) / (2 * a);
 }
 
+/* wl's latch of a TX filter's coefficients */
+static inline void b43_lcn_latch_tx_iir_filter(struct b43_wldev *dev)
+{
+	b43_phy_set(dev, 0x6da, 0x8000);
+	b43_phy_set(dev, 0x6d3, 0x8000);
+	b43_phy_mask(dev, 0x6d3, (u16)~0x8000);
+	b43_phy_mask(dev, 0x6da, (u16)~0x8000);
+}
+
 #endif /* B43_PHY_LCN_COMMON_H_ */

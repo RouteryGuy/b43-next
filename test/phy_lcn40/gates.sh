@@ -8,8 +8,9 @@
 #   ./gates.sh --min-block 8 --gap-tol 2
 #
 # The window runs from wl's first PHY operation after its ucode upload to
-# the op before its first MAC enable. GATE_TMP keeps the window's ops, the
-# decoded SROM and b43's trace.
+# the op before its first MAC enable. Then each of the 14 channels' first
+# switch of wl's scans, flow switch. GATE_TMP keeps the window's ops, the
+# decoded SROM and b43's traces.
 set -u
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 . "$REPO/test/paths.sh"
@@ -52,3 +53,34 @@ grep -E ' (PHY|RAD)\.' "$T/attach.trace" > "$T/attach.phy.trace"
 python3 ../unit/cmp_skip.py "$T/attach.phy.ops" "$T/attach.phy.trace" \
 	"$first:$last" --board hp-2230 --bus --rmw $B | grep -A2 '^raw ' |
 	sed '1s/^raw      /PHY+radio/'
+
+# Each channel's first switch after the init: from wl's write of the channel
+# to the SHM to its read of the frame count, which ends every switch
+python3 - "$ops" "$last" > "$T/switches" <<'PY'
+import sys
+last, start, seen = int(sys.argv[2]), 0, set()
+for line in open(sys.argv[1]):
+    f = line.split()
+    if len(f) < 7 or not f[3].startswith('OBJ.') or f[6] != 'sel=0x10000':
+        continue
+    n = int(f[1][1:])
+    if n <= last:
+        continue
+    if f[3] == 'OBJ.WR' and f[4] == 'addr=0x00a0':
+        start, ch = n + 1, int(f[5].split('=')[1], 16) & 0xff
+    elif f[3] == 'OBJ.RD' and f[4] == 'addr=0x00e0' and start:
+        if ch not in seen:
+            seen.add(ch)
+            print(start, n, ch)
+        start = 0
+PY
+printf '\n%-8s %-14s %s\n' channel ops PHY+radio
+sort -k3 -n "$T/switches" | while read sfirst slast ch; do
+	LCN_CHANNEL=$ch ./lcn40-trace switch "$ops" "$sfirst" "$slast" \
+		-o "$T/sw$ch.trace" 2>/dev/null
+	grep -E ' (PHY|RAD)\.' "$T/sw$ch.trace" > "$T/sw$ch.phy.trace"
+	printf '%-8s %-14s %s\n' "$ch" "$sfirst:$slast" "$(python3 ../unit/cmp_skip.py \
+		"$T/attach.phy.ops" "$T/sw$ch.phy.trace" "$sfirst:$slast" \
+		--board hp-2230 --bus --rmw $B | sed -n 's/^raw *: //p' |
+		cut -d' ' -f1-3)"
+done

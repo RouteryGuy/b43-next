@@ -771,15 +771,6 @@ static void b43_phy_lcn_sense_setup(struct b43_wldev *dev,
 	msleep(1);
 }
 
-/* wl's latch of a TX filter's coefficients */
-static void b43_phy_lcn_latch_tx_iir_filter(struct b43_wldev *dev)
-{
-	b43_phy_set(dev, 0x6da, 0x8000);
-	b43_phy_set(dev, 0x6d3, 0x8000);
-	b43_phy_mask(dev, 0x6d3, (u16)~0x8000);
-	b43_phy_mask(dev, 0x6da, (u16)~0x8000);
-}
-
 static bool b43_phy_lcn_load_tx_iir_cck_filter(struct b43_wldev *dev,
 					       u8 filter_type)
 {
@@ -825,7 +816,7 @@ static bool b43_phy_lcn_load_tx_iir_cck_filter(struct b43_wldev *dev,
 			for (j = 0; j < 16; j++)
 				b43_phy_write(dev, phy_regs[j],
 					      tx_iir_filters_cck[i].values[j]);
-			b43_phy_lcn_latch_tx_iir_filter(dev);
+			b43_lcn_latch_tx_iir_filter(dev);
 			return true;
 		}
 	}
@@ -857,7 +848,7 @@ static bool b43_phy_lcn_load_tx_iir_ofdm_filter(struct b43_wldev *dev,
 			for (j = 0; j < 16; j++)
 				b43_phy_write(dev, phy_regs[j],
 					      tx_iir_filters_ofdm[i].values[j]);
-			b43_phy_lcn_latch_tx_iir_filter(dev);
+			b43_lcn_latch_tx_iir_filter(dev);
 			return true;
 		}
 	}
@@ -2087,7 +2078,7 @@ static void b43_phy_lcn_papd_cal(struct b43_wldev *dev, u8 index)
 	b43_phy_lcn_deaf_mode(dev, false);
 	for (i = 0; i < ARRAY_SIZE(b43_phy_lcn_papd_phy_regs); i++)
 		b43_phy_write(dev, b43_phy_lcn_papd_phy_regs[i], save_phy[i]);
-	b43_phy_lcn_latch_tx_iir_filter(dev);
+	b43_lcn_latch_tx_iir_filter(dev);
 	b43_phy_lcn_papd_comp(dev, true);
 	b43_phy_lcn_set_bbmult(dev, save_bbmult);
 	b43_phy_lcn_set_tx_pwr_ctrl(dev, B43_LCN_TX_PWR_CTRL_HW);
@@ -2170,12 +2161,6 @@ static int b43_phy_lcn_set_channel(struct b43_wldev *dev,
 				   struct ieee80211_channel *channel,
 				   enum nl80211_channel_type channel_type)
 {
-	static const u16 sfo_cfg[14][2] = {
-		{965, 1087}, {967, 1085}, {969, 1082}, {971, 1080}, {973, 1078},
-		{975, 1076}, {977, 1073}, {979, 1071}, {981, 1069}, {983, 1067},
-		{985, 1065}, {987, 1063}, {989, 1060}, {994, 1055},
-	};
-
 	b43_phy_lcn_set_channel_tweaks(dev, channel->hw_value);
 
 	b43_phy_set(dev, 0x44a, 0x44);
@@ -2187,8 +2172,8 @@ static int b43_phy_lcn_set_channel(struct b43_wldev *dev,
 
 	b43_phy_lcn_afe_set_unset(dev);
 
-	b43_phy_write(dev, 0x657, sfo_cfg[channel->hw_value - 1][0]);
-	b43_phy_write(dev, 0x658, sfo_cfg[channel->hw_value - 1][1]);
+	b43_phy_write(dev, 0x657, b43_lcntab_sfo_cfg[channel->hw_value - 1][0]);
+	b43_phy_write(dev, 0x658, b43_lcntab_sfo_cfg[channel->hw_value - 1][1]);
 
 	if (channel->hw_value == 14) {
 		b43_phy_maskset(dev, 0x448, ~(0x3 << 8), (2) << 8);

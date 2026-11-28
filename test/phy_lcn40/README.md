@@ -39,16 +39,23 @@ On 2026-11-27, `--min-block 8 --gap-tol 2`:
 
 | capture | raw | PHY+radio |
 |---|---|---|
-| attach | 3928/33415 = 11.76% | 5410/29903 = 18.09% |
+| attach | 4304/33417 = 12.88% | 5786/29903 = 19.35% |
 
 b43 follows wl through the radio's switch on, the static tables, the TX gain
 table, the switch control table, the power offsets, the PAPD table's clear,
 the baseband init with the TX gains of index 40, the 2065's static registers,
 its RC calibration's three passes, the filters' codes from it, the clear of
 the TX power offsets, the idle TSSI estimate, the power of each TSSI and the
-hardware power control on (#3395-#9219): the PHY's init. b43's channel
-switch, which follows, is not there yet; wl's starts with its write of the
-channel to the SHM (#9220).
+hardware power control on (#3395-#9219), then the channel switch: the 2065's
+tune, the TX filters, the channel's tweaks and the temperature sense
+(#9220-#9691). What wl does next starts with a read of 0x4a4 (#9692).
+
+Each channel's first switch of wl's scans, flow `switch`, from wl's write of
+the channel to the SHM to its read of the frame count that ends every switch:
+376/376 PHY and radio ops, 100%, on each of the 14 channels. The switch's
+dividers are functions of the frequency that give the values of all 14
+channels; what else the tune writes per channel is a table from the
+capture.
 
 Of that stretch b43 leaves out wl's write of 0x40 after the first pass of the
 RC calibration (0xc to 0x3) and its writes of 0x53c and 0x53d (0x0b8e and

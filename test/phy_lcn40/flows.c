@@ -89,7 +89,7 @@ static void fill_sprom(void)
 static struct b43_wldev *setup(void)
 {
 	chan.hw_value = lcn_env("LCN_CHANNEL", 1);
-	chan.center_freq = 2407 + 5 * chan.hw_value;
+	chan.center_freq = chan.hw_value == 14 ? 2484 : 2407 + 5 * chan.hw_value;
 	hw.conf.chandef.chan = &chan;
 	hw.conf.chandef.width = NL80211_CHAN_WIDTH_20;
 	hw.conf.chandef.center_freq1 = chan.center_freq;
@@ -137,19 +137,24 @@ int lcn_run_flow(const char *name)
 {
 	struct b43_wldev *dev = setup();
 
-	if (strcmp(name, "full"))
+	if (!strcmp(name, "full")) {
+		/*
+		 * What b43 runs of the PHY from its init to the BSS up: the
+		 * analog switch of b43_wireless_core_reset() and of
+		 * b43_phy_bringup(), then b43_phy_init(), and the TX power
+		 * check of mac80211's first config.
+		 */
+		dev->phy.chandef = NULL;
+		dev->phy.do_full_init = true;
+		dev->phy.ops->switch_analog(dev, true);
+		dev->phy.ops->switch_analog(dev, true);
+		b43_phy_init(dev);
+		b43_phy_txpower_check(dev, B43_TXPWR_IGNORE_TIME |
+				      B43_TXPWR_IGNORE_TSSI);
+	} else if (!strcmp(name, "switch")) {
+		/* A channel switch after the init */
+		b43_switch_channel(dev, chan.hw_value);
+	} else
 		return -1;
-	/*
-	 * What b43 runs of the PHY from its init to the BSS up: the analog
-	 * switch of b43_wireless_core_reset() and of b43_phy_bringup(), then
-	 * b43_phy_init(), and the TX power check of mac80211's first config.
-	 */
-	dev->phy.chandef = NULL;
-	dev->phy.do_full_init = true;
-	dev->phy.ops->switch_analog(dev, true);
-	dev->phy.ops->switch_analog(dev, true);
-	b43_phy_init(dev);
-	b43_phy_txpower_check(dev, B43_TXPWR_IGNORE_TIME |
-			      B43_TXPWR_IGNORE_TSSI);
 	return 0;
 }

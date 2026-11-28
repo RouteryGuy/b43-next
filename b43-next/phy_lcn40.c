@@ -297,13 +297,8 @@ static void b43_phy_lcn40_tssi_setup(struct b43_wldev *dev)
 	b43_phy_lcn40_pwrctrl_rssiparams(dev);
 }
 
-/*
- * The dummy frame of the idle TSSI estimate, after wl's setup of the
- * registers the estimate saves. Around b43_dummy_transmission() wl also
- * holds the Bluetooth coexistence (0x6b4-0x6b8 and 0x6f0), which is not
- * done here.
- */
-static void b43_phy_lcn40_dummy_tx(struct b43_wldev *dev)
+/* wl's setup of the registers its TSSI and temperature senses save */
+static void b43_phy_lcn40_sense_setup(struct b43_wldev *dev)
 {
 	b43_phy_set(dev, 0x4de, 0x200);
 	b43_phy_mask(dev, 0x4de, ~0x200);
@@ -313,7 +308,16 @@ static void b43_phy_lcn40_dummy_tx(struct b43_wldev *dev)
 	b43_phy_lcn40_rewrite(dev, 0x4e5);
 	b43_phy_mask(dev, 0x4e5, ~0x1);
 	b43_phy_mask(dev, 0x4de, ~0x4000);
+}
 
+/*
+ * The dummy frame of the idle TSSI estimate. Around b43_dummy_transmission()
+ * wl also holds the Bluetooth coexistence (0x6b4-0x6b8 and 0x6f0), which is
+ * not done here.
+ */
+static void b43_phy_lcn40_dummy_tx(struct b43_wldev *dev)
+{
+	b43_phy_lcn40_sense_setup(dev);
 	b43_dummy_transmission(dev, true, false);
 }
 
@@ -672,10 +676,404 @@ static void b43_phy_lcn40_op_switch_analog(struct b43_wldev *dev, bool on)
 {
 }
 
+/**************************************************
+ * Channel switch.
+ **************************************************/
+
+/*
+ * What the 2065's tune writes besides its dividers: the HP 2230's capture
+ * tunes every channel, and no formula of the frequency is evident for these
+ */
+struct b43_lcn40_chan_info {
+	u8 channel;
+	u8 r028;	/* 0x028 */
+	u8 r05a;	/* 0x05a bits 8-10 */
+	u8 r061;	/* 0x061 bits 0 and 2 */
+	u8 r06b[2];	/* 0x06b bits 0-2, before and after the VCO calibration */
+	u8 r088[2];	/* 0x088 bits 0-5, likewise */
+	u8 r087;	/* 0x087 bits 4-8, after the VCO calibration */
+	u16 p960, p963;	/* PHY 0x960 and 0x963 */
+	u16 p6f2;	/* PHY 0x6f2 bits 0-10 */
+};
+
+static const struct b43_lcn40_chan_info b43_lcn40_chan_info[] = {
+	{  1, 8, 4, 1, { 7, 3 }, { 0x3f, 0x28 }, 0x10, 0xe5e4, 0x00c9, 0x0a0 },
+	{  2, 8, 4, 1, { 7, 3 }, { 0x3f, 0x27 }, 0x0f, 0xe5ae, 0x0971, 0x780 },
+	{  3, 8, 4, 1, { 7, 3 }, { 0x0c, 0x27 }, 0x0f, 0xe578, 0x04bb, 0x3c0 },
+	{  4, 7, 4, 1, { 7, 3 }, { 0x0c, 0x27 }, 0x0f, 0xe543, 0x0329, 0x280 },
+	{  5, 7, 3, 1, { 7, 2 }, { 0x0c, 0x27 }, 0x0f, 0xe50d, 0x0013, 0x00f },
+	{  6, 7, 3, 1, { 7, 2 }, { 0x0c, 0x27 }, 0x0f, 0xe4d8, 0x0985, 0x780 },
+	{  7, 7, 3, 1, { 7, 2 }, { 0x0c, 0x27 }, 0x0f, 0xe4a4, 0x0197, 0x140 },
+	{  8, 7, 3, 1, { 7, 2 }, { 0x0c, 0x27 }, 0x0f, 0xe46f, 0x098f, 0x780 },
+	{  9, 7, 3, 1, { 7, 2 }, { 0x0c, 0x27 }, 0x0f, 0xe43a, 0x0265, 0x1e0 },
+	{ 10, 7, 3, 1, { 7, 2 }, { 0x0c, 0x27 }, 0x0f, 0xe406, 0x0333, 0x280 },
+	{ 11, 7, 3, 1, { 6, 2 }, { 0x0c, 0x27 }, 0x0f, 0xe3d2, 0x04cf, 0x3c0 },
+	{ 12, 7, 3, 1, { 6, 1 }, { 0x0c, 0x27 }, 0x0f, 0xe39e, 0x09a3, 0x780 },
+	{ 13, 6, 3, 0, { 6, 1 }, { 0x0c, 0x27 }, 0x0f, 0xe36b, 0x0067, 0x050 },
+	{ 14, 6, 3, 0, { 6, 1 }, { 0x0c, 0x27 }, 0x0f, 0xe2f0, 0x00cf, 0x0a0 },
+};
+
+/* wl's pulse of 0x44a around each tune, with 0xa00 and 0x440's bit 0 off */
+static void b43_phy_lcn40_tune_pulse(struct b43_wldev *dev)
+{
+	b43_phy_write(dev, 0xa00, 0);
+	b43_phy_mask(dev, 0x440, ~0x1);
+	b43_phy_set(dev, 0x44a, 0x47);
+	b43_phy_write(dev, 0x44a, 0);
+	b43_phy_write(dev, 0xa00, 0xff);
+	b43_phy_set(dev, 0x440, 0x1);
+}
+
+/*
+ * The dividers of the 2065's tune, as functions of the frequency in MHz that
+ * give all the 14 channels' values of the capture: the PLL's f * 3 / 320 in
+ * Q20 (0x09a high, 0x09b low), 0x093's (3 * f - 7170) / 4, each first
+ * rounded then truncated, and f * 6 / 5 in Q16 (0x085 integer, 0x084
+ * fraction)
+ */
+static void b43_radio_2065_write_pll(struct b43_wldev *dev, u16 freq,
+				     bool round)
+{
+	u64 pll = ((u64)freq * 3 << 20) + (round ? 160 : 0);
+	u32 r093 = 3 * freq - 7170 + (round ? 2 : 0);
+	u64 div = (u64)freq * 6 << 16;
+
+	do_div(pll, 320);
+	do_div(div, 5);
+	b43_radio_2065_mod(dev, 0x093, round ? 0x7f0 : 0x3f0, (r093 / 4) << 4);
+	if (round) {
+		b43_radio_write(dev, 0x09a, pll >> 16);
+		b43_radio_write(dev, 0x09b, pll & 0xffff);
+	} else {
+		b43_radio_write(dev, 0x09b, pll & 0xffff);
+		b43_radio_write(dev, 0x09a, pll >> 16);
+	}
+	b43_radio_2065_mod(dev, 0x090, 0xe0, round ? 0x60 : 0x80);
+	b43_radio_write(dev, 0x084, div & 0xffff);
+	b43_radio_write(dev, 0x085, div >> 16);
+}
+
+/* The 2065's tune: the dividers rounded, the VCO calibration, then truncated */
+static void b43_radio_2065_tune(struct b43_wldev *dev, u16 freq,
+				const struct b43_lcn40_chan_info *ci)
+{
+	b43_radio_2065_rewrite(dev, 0x07e);
+	b43_radio_2065_mod(dev, 0x095, 0x7, 0x5);
+	b43_radio_2065_rewrite(dev, 0x096);
+	b43_radio_2065_rewrite(dev, 0x096);
+	b43_radio_2065_write_pll(dev, freq, true);
+	b43_radio_2065_mod(dev, 0x08c, 0x13, 0x2);
+	b43_radio_2065_mod(dev, 0x08c, 0xb00, 0x100);
+	b43_radio_2065_mod(dev, 0x08b, 0xb, 0x1);
+	b43_radio_set(dev, 0x08a, 0xa);
+	b43_radio_set(dev, 0x08a, 0xa00);
+	b43_radio_set(dev, 0x089, 0xa);
+	b43_radio_set(dev, 0x089, 0xa00);
+	b43_radio_2065_mod(dev, 0x088, 0x1f, ci->r088[0]);
+	b43_radio_2065_mod(dev, 0x088, 0x20, ci->r088[0]);
+	b43_radio_2065_mod(dev, 0x087, 0x1f0, 0x30);
+	b43_radio_2065_rewrite(dev, 0x087);
+	b43_radio_2065_rewrite(dev, 0x090);
+	b43_radio_2065_rewrite(dev, 0x093);
+	b43_radio_set(dev, 0x0cb, 0x8210);
+	b43_radio_mask(dev, 0x082, ~0x40);
+	b43_radio_mask(dev, 0x090, ~0x3);
+	b43_radio_set(dev, 0x082, 0x40);
+	b43_radio_set(dev, 0x090, 0x1);
+	b43_radio_set(dev, 0x090, 0x2);
+	udelay(100);
+	b43_radio_set(dev, 0x0c4, 0x400);
+	b43_radio_set(dev, 0x09d, 0x100);
+	b43_radio_2065_mod(dev, 0x028, 0xf7f, ci->r028);
+	b43_radio_2065_mod(dev, 0x05a, 0x700, ci->r05a << 8);
+	b43_radio_2065_mod(dev, 0x061, 0x5, ci->r061);
+	b43_radio_2065_mod(dev, 0x06b, 0x7, ci->r06b[0]);
+	b43_radio_2065_mod(dev, 0x08c, 0x813, 0x811);
+	b43_radio_set(dev, 0x08b, 0x8);
+	b43_radio_2065_rewrite(dev, 0x08a);
+	b43_radio_2065_rewrite(dev, 0x089);
+	b43_radio_2065_mod(dev, 0x088, 0x3f, ci->r088[1]);
+	b43_radio_2065_mod(dev, 0x087, 0x1f0, ci->r087 << 4);
+	b43_radio_2065_mod(dev, 0x06b, 0x7, ci->r06b[1]);
+	b43_radio_2065_rewrite(dev, 0x09d);
+	b43_radio_2065_rewrite(dev, 0x095);
+	b43_radio_2065_rewrite(dev, 0x096);
+	b43_radio_2065_write_pll(dev, freq, false);
+	b43_radio_set(dev, 0x077, 0x202);
+	b43_radio_set(dev, 0x061, 0x5);
+}
+
+/* What wl sets after the tune, before the TX filters */
+static void b43_phy_lcn40_chan_setup(struct b43_wldev *dev,
+				     const struct b43_lcn40_chan_info *ci)
+{
+	b43_radio_write(dev, 0x083, 0x750);
+	b43_phy_write(dev, 0x960, ci->p960);
+	b43_phy_write(dev, 0x962, 0);
+	b43_phy_write(dev, 0x963, ci->p963);
+	b43_phy_set(dev, 0x470, 0x8);
+	b43_phy_maskset(dev, 0x62a, ~0xff, 0x96);
+	b43_phy_maskset(dev, 0x800, ~0x4d, 0x44);
+	b43_radio_set(dev, 0x061, 0xff0);
+	b43_radio_mask(dev, 0x063, ~0x70);
+	b43_radio_set(dev, 0x06a, 0x7ff);
+	b43_radio_mask(dev, 0x06c, ~0x7070);
+	b43_radio_mask(dev, 0x063, ~0x5);
+	b43_radio_set(dev, 0x06c, 0xa0a);
+	b43_radio_mask(dev, 0x077, ~0x202);
+	b43_radio_2065_rewrite(dev, 0x05a);
+	b43_phy_maskset(dev, 0x62a, ~0xff, 0x45);
+	b43_phy_maskset(dev, 0x800, ~0x4d, 0x9);
+	b43_lcntab_write(dev, B43_LCNTAB16(0x8, 1), 0xbc);
+	b43_phy_lcn40_rewrite(dev, 0x4eb);
+	b43_phy_lcn40_rewrite(dev, 0x4f2);
+	b43_phy_maskset(dev, 0x60a, ~0x1e, 0x8);
+	b43_lcntab_write(dev, B43_LCNTAB16(0x8, 5), 0x4);
+	b43_lcntab_write(dev, B43_LCNTAB16(0x8, 7), 0x10);
+	b43_radio_2065_rewrite(dev, 0x0a7);
+}
+
+/* The registers of the LCN-PHY's CCK filter, of the OFDM one, and a third */
+static const u16 b43_lcn40_tx_filter_regs[3][16] = {
+	{ 0x910, 0x91e, 0x91f, 0x924, 0x925, 0x926, 0x920, 0x921,
+	  0x927, 0x928, 0x929, 0x922, 0x923, 0x930, 0x931, 0x932 },
+	{ 0x90f, 0x900, 0x901, 0x906, 0x907, 0x908, 0x902, 0x903,
+	  0x909, 0x90a, 0x90b, 0x904, 0x905, 0x90c, 0x90d, 0x90e },
+	{ 0x811, 0x807, 0x789, 0x794, 0x795, 0x796, 0x790, 0x791,
+	  0x797, 0x798, 0x799, 0x792, 0x793, 0x808, 0x809, 0x810 },
+};
+
+/* wl's coefficients, none of brcmsmac's LCN-PHY's types */
+static const u16 b43_lcn40_tx_filter_cck[2][16] = {
+	{ 1, 360, 1884, 149, 1874, 149, 752, 1720,
+	  205, 1884, 205, 767, 1760, 256, 273, 256 },
+	/* Channel 14 */
+	{ 1, 319, 1817, 490, 0, 490, 699, 1678,
+	  324, 0, 324, 754, 1760, 114, 0, 114 },
+};
+
+static const u16 b43_lcn40_tx_filter_ofdm[2][16] = {
+	{ 0, 375, 0xff16, 37, 76, 37, 799, 0xfe74,
+	  32, 20, 32, 748, 0xfef2, 128, 0xffe2, 128 },
+	{ 0, 151, 0, 256, 256, 0, 0, 0,
+	  256, 0, 0, 566, 0xfeb7, 128, 256, 128 },
+};
+
+static void b43_phy_lcn40_load_tx_filter(struct b43_wldev *dev,
+					 const u16 *regs, const u16 *coeffs)
+{
+	int i;
+
+	for (i = 0; i < 16; i++)
+		b43_phy_write(dev, regs[i], coeffs[i]);
+	b43_lcn_latch_tx_iir_filter(dev);
+}
+
+/* The LCN-PHY's channel tweaks' place: 0x448 is 2 << 8 on every channel */
+static void b43_phy_lcn40_set_channel_tweaks(struct b43_wldev *dev, u16 freq,
+					     const struct b43_lcn40_chan_info *ci)
+{
+	b43_phy_maskset(dev, 0x448, ~0x300, 0x200);
+	b43_radio_2065_rewrite(dev, 0x0ce);
+	b43_radio_2065_rewrite(dev, 0x0c9);
+	b43_radio_2065_rewrite(dev, 0x058);
+	b43_radio_set(dev, 0x002, 0x2);
+	b43_phy_maskset(dev, 0x6f2, ~0x7ff, ci->p6f2);
+	b43_phy_maskset(dev, 0x6f1, ~0x7ff,
+			DIV_ROUND_CLOSEST((freq - 2400) * 256, 15));
+	b43_phy_mask(dev, 0x5ed, ~0x300);
+	b43_phy_set(dev, 0x938, 0x20);
+	b43_phy_lcn40_rewrite(dev, 0x939);
+	b43_phy_set(dev, 0x938, 0x10);
+	b43_phy_lcn40_rewrite(dev, 0x939);
+	b43_phy_set(dev, 0xa22, 0xff00);
+	b43_phy_set(dev, 0x436, 0x4000);
+	b43_phy_maskset(dev, 0x5e4, ~0x7, 0x3);
+	b43_phy_set(dev, 0x50a, 0x1);
+	b43_phy_maskset(dev, 0x444, ~0xc00, 0x400);
+	b43_phy_set(dev, 0x50e, 0x1);
+	b43_phy_set(dev, 0x436, 0x1400);
+	b43_phy_set(dev, 0xa8d, 0x2);
+	b43_phy_maskset(dev, 0xa8d, ~0x60, 0x40);
+	b43_phy_maskset(dev, 0xa8d, ~0xe00, 0x800);
+	b43_phy_maskset(dev, 0xa21, ~0x300, 0x200);
+	b43_phy_set(dev, 0xa32, 0x1);
+	b43_phy_set(dev, 0x573, 0x8);
+	b43_phy_maskset(dev, 0x572, ~0xa0, 0x20);
+	b43_phy_lcn40_rewrite(dev, 0x4eb);
+	b43_phy_lcn40_rewrite(dev, 0x570);
+	b43_phy_lcn40_rewrite(dev, 0x571);
+	b43_radio_2065_rewrite(dev, 0x0ab);
+}
+
+/*
+ * wl's sequence on the RF overrides 0x576 and 0x577 and the radio's 0x7b,
+ * 0xab, 0xac and 0xc3 after each tune, with its waits: what it sets up is not
+ * known
+ */
+static void b43_phy_lcn40_chan_rf_setup(struct b43_wldev *dev)
+{
+	b43_phy_set(dev, 0x576, 0xc00);
+	b43_phy_set(dev, 0x577, 0xc0);
+	udelay(100);
+	b43_phy_mask(dev, 0x576, ~0xc00);
+	b43_radio_2065_rewrite(dev, 0x0ac);
+	b43_radio_write(dev, 0x0ad, 0x2);
+	b43_phy_set(dev, 0x576, 0x1f);
+	b43_phy_set(dev, 0x577, 0x37);
+	b43_radio_set(dev, 0x07b, 0x4000);
+	b43_radio_set(dev, 0x0ab, 0x1000);
+	b43_radio_set(dev, 0x0ac, 0x5f);
+	b43_radio_set(dev, 0x0c3, 0x2400);
+	udelay(300);
+	b43_radio_mask(dev, 0x0ac, ~0x5f);
+	b43_radio_mask(dev, 0x0c3, ~0x2400);
+	b43_radio_mask(dev, 0x07b, ~0x4000);
+	b43_phy_lcn40_rewrite(dev, 0x577);
+	udelay(100);
+	b43_phy_mask(dev, 0x577, ~0x80);
+	b43_phy_mask(dev, 0x577, ~0x41);
+	b43_phy_lcn40_rewrite(dev, 0x440);
+	b43_radio_set(dev, 0x0c8, 0x10);
+	b43_radio_mask(dev, 0x042, ~0x200);
+	b43_phy_set(dev, 0x577, 0x100);
+	b43_phy_lcn40_rewrite(dev, 0x576);
+	b43_phy_lcn40_rewrite(dev, 0x4b0);
+}
+
+/*
+ * As the LCN-PHY's vbat and temperature sense, with no frame: the four
+ * values the PHY senses with 0x4d0's bit 5 set, which wl reads at once.
+ * What wl reads 0x4de twice for besides is not known, nor what it rewrites
+ * of 0x40d, 0x4a2, 0x40b and 0x40c; 0x4de, 0x4a4 and 0x50c it restores
+ * by rewriting them.
+ */
+static void b43_phy_lcn40_temp_sense(struct b43_wldev *dev)
+{
+	static const u16 save_rf[] = { 0x018, 0x024, 0x042, 0x0c2, 0x0c8 };
+	static const u16 save_phy[] = { 0x410, 0x4de, 0x4e6, 0x4e5 };
+	struct b43_phy_lcn40 *lcn40 = dev->phy.lcn40;
+	u16 rf[ARRAY_SIZE(save_rf)], phy[ARRAY_SIZE(save_phy)];
+	u16 r577, rd8, r0f, r576, r6da, r10, r440;
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(save_rf); i++)
+		rf[i] = b43_radio_read(dev, save_rf[i]);
+	r577 = b43_phy_read(dev, 0x577);
+	rd8 = b43_radio_read(dev, 0x0d8);
+	r0f = b43_radio_read(dev, 0x00f);
+	r576 = b43_phy_read(dev, 0x576);
+	r6da = b43_phy_read(dev, 0x6da);
+	b43_phy_read(dev, 0x4a4);
+	b43_phy_read(dev, 0x50c);
+	for (i = 0; i < ARRAY_SIZE(save_phy); i++)
+		phy[i] = b43_phy_read(dev, save_phy[i]);
+	r10 = b43_radio_read(dev, 0x010);
+	b43_phy_read(dev, 0x4de);
+	b43_phy_read(dev, 0x4de);
+	r440 = b43_phy_read(dev, 0x440);
+
+	b43_phy_lcn40_rewrite(dev, 0x40d);
+	b43_phy_lcn40_rewrite(dev, 0x40d);
+	b43_phy_lcn40_rewrite(dev, 0x4a2);
+	b43_phy_lcn40_rewrite(dev, 0x4a2);
+	b43_phy_lcn40_rewrite(dev, 0x50c);
+	b43_phy_lcn40_rewrite(dev, 0x4a4);
+	b43_phy_lcn40_rewrite(dev, 0x40b);
+	b43_phy_lcn40_rewrite(dev, 0x40b);
+	b43_phy_lcn40_rewrite(dev, 0x40c);
+	b43_phy_lcn40_rewrite(dev, 0x40c);
+	b43_phy_lcn40_rewrite(dev, 0x6da);
+	b43_phy_lcn40_rewrite(dev, 0x576);
+	b43_phy_set(dev, 0x577, 0x200);
+	b43_radio_2065_mod(dev, 0x018, 0x30, 0x10);
+	b43_radio_set(dev, 0x0d8, 0x4);
+	b43_radio_2065_rewrite(dev, 0x00f);
+	b43_radio_set(dev, 0x0d8, 0x2);
+	b43_radio_2065_rewrite(dev, 0x010);
+	b43_radio_set(dev, 0x0d8, 0x1);
+	b43_radio_2065_rewrite(dev, 0x018);
+	b43_radio_2065_rewrite(dev, 0x024);
+	b43_radio_2065_rewrite(dev, 0x0c2);
+	b43_radio_2065_rewrite(dev, 0x042);
+	b43_radio_2065_rewrite(dev, 0x0c8);
+	b43_radio_set(dev, 0x042, 0x2000);
+	b43_radio_set(dev, 0x0c8, 0x8);
+	b43_radio_2065_mod(dev, 0x042, 0xc000, 0x4000);
+	b43_radio_set(dev, 0x0c8, 0x20);
+	b43_radio_set(dev, 0x042, 0xc00);
+	b43_radio_set(dev, 0x0c8, 0x4);
+	b43_phy_lcn40_sense_setup(dev);
+	b43_phy_set(dev, 0x4d0, 0x20);
+
+	for (i = 0; i < ARRAY_SIZE(lcn40->sense); i++)
+		lcn40->sense[i] = b43_phy_read(dev, B43_LCN40_SENSE(i));
+
+	for (i = 0; i < ARRAY_SIZE(save_rf); i++)
+		b43_radio_write(dev, save_rf[i], rf[i]);
+	b43_phy_write(dev, 0x577, r577);
+	b43_radio_write(dev, 0x0d8, rd8);
+	b43_radio_write(dev, 0x00f, r0f);
+	b43_radio_write(dev, 0x010, r10);
+	b43_phy_write(dev, 0x440, r440);
+	b43_phy_lcn40_rewrite(dev, 0x4de);
+	b43_phy_lcn40_rewrite(dev, 0x4de);
+	b43_phy_write(dev, 0x576, r576);
+	b43_phy_write(dev, 0x6da, r6da);
+	b43_phy_lcn40_rewrite(dev, 0x4a4);
+	b43_phy_lcn40_rewrite(dev, 0x50c);
+	for (i = 0; i < ARRAY_SIZE(save_phy); i++)
+		b43_phy_write(dev, save_phy[i], phy[i]);
+}
+
+static int b43_phy_lcn40_set_channel(struct b43_wldev *dev,
+				     struct ieee80211_channel *channel)
+{
+	const struct b43_lcn40_chan_info *ci;
+	u16 freq = channel->center_freq;
+	int ch = channel->hw_value;
+
+	if (ch < 1 || ch > ARRAY_SIZE(b43_lcn40_chan_info))
+		return -EINVAL;
+	ci = &b43_lcn40_chan_info[ch - 1];
+
+	b43_phy_maskset(dev, 0x657, ~0x7ff, b43_lcntab_sfo_cfg[ch - 1][0]);
+	b43_phy_maskset(dev, 0x658, ~0x7ff, b43_lcntab_sfo_cfg[ch - 1][1]);
+	b43_phy_lcn40_tune_pulse(dev);
+	b43_radio_2065_tune(dev, freq, ci);
+	b43_phy_lcn40_tune_pulse(dev);
+	b43_phy_lcn40_chan_setup(dev, ci);
+
+	b43_phy_lcn40_load_tx_filter(dev, b43_lcn40_tx_filter_regs[0],
+				     b43_lcn40_tx_filter_cck[ch == 14]);
+	b43_phy_lcn40_load_tx_filter(dev, b43_lcn40_tx_filter_regs[1],
+				     b43_lcn40_tx_filter_ofdm[0]);
+	b43_phy_lcn40_load_tx_filter(dev, b43_lcn40_tx_filter_regs[2],
+				     b43_lcn40_tx_filter_ofdm[1]);
+
+	b43_phy_lcn40_set_channel_tweaks(dev, freq, ci);
+	b43_phy_lcn40_chan_rf_setup(dev);
+	b43_phy_lcn40_temp_sense(dev);
+	/* wl reads the frame count again after every switch */
+	dev->phy.lcn40->tssi_tx_cnt = b43_shm_read16(dev, B43_SHM_SHARED,
+						     B43_SHM_SH_TXALLFRM);
+	return 0;
+}
+
 static int b43_phy_lcn40_op_switch_channel(struct b43_wldev *dev,
 					   unsigned int new_channel)
 {
-	return -EOPNOTSUPP;
+	struct ieee80211_channel *channel = dev->wl->hw->conf.chandef.chan;
+
+	if (b43_current_band(dev->wl) != NL80211_BAND_2GHZ ||
+	    channel->hw_value != new_channel)
+		return -EINVAL;
+	return b43_phy_lcn40_set_channel(dev, channel);
+}
+
+static unsigned int b43_phy_lcn40_op_get_default_chan(struct b43_wldev *dev)
+{
+	return 1;
 }
 
 static enum b43_txpwr_result
@@ -697,5 +1095,6 @@ const struct b43_phy_operations b43_phyops_lcn40 = {
 	.software_rfkill	= b43_phy_lcn40_op_software_rfkill,
 	.switch_analog		= b43_phy_lcn40_op_switch_analog,
 	.switch_channel		= b43_phy_lcn40_op_switch_channel,
+	.get_default_chan	= b43_phy_lcn40_op_get_default_chan,
 	.recalc_txpower		= b43_phy_lcn40_op_recalc_txpower,
 };
