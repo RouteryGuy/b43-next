@@ -4,6 +4,11 @@
 
 #include "phy_common.h"
 
+struct b43_phy_lcn40 {
+	/* The TX power table's index the gains are at */
+	u8 tx_pwr_curr_idx;
+};
+
 struct b43_phy_operations;
 extern const struct b43_phy_operations b43_phyops_lcn40;
 

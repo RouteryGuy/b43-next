@@ -1331,7 +1331,8 @@ void b43_dummy_transmission(struct b43_wldev *dev, bool ofdm, bool pa_on)
 	value = (ofdm ? 0x41 : 0x40);
 	b43_write16(dev, B43_MMIO_TXE0_PHYCTL, value);
 	if (phy->type == B43_PHYTYPE_N || phy->type == B43_PHYTYPE_LP ||
-	    phy->type == B43_PHYTYPE_LCN || phy->type == B43_PHYTYPE_AC)
+	    phy->type == B43_PHYTYPE_LCN || phy->type == B43_PHYTYPE_LCN40 ||
+	    phy->type == B43_PHYTYPE_AC)
 		b43_write16(dev, B43_MMIO_TXE0_PHYCTL1, 0x1A02);
 
 	b43_write16(dev, B43_MMIO_TXE0_WM_0, 0x0000);
@@ -1349,6 +1350,7 @@ void b43_dummy_transmission(struct b43_wldev *dev, bool ofdm, bool pa_on)
 	switch (phy->type) {
 	case B43_PHYTYPE_N:
 	case B43_PHYTYPE_LCN:
+	case B43_PHYTYPE_LCN40:
 		b43_write16(dev, B43_MMIO_TXE0_AUX, 0x00D0);
 		break;
 	case B43_PHYTYPE_LP:

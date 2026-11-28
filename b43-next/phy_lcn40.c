@@ -7,6 +7,7 @@
  */
 
 #include "b43.h"
+#include "main.h"
 #include "phy_lcn_common.h"
 #include "phy_lcn40.h"
 #include "radio_2065.h"
@@ -15,15 +16,19 @@
 
 static int b43_phy_lcn40_op_allocate(struct b43_wldev *dev)
 {
-	return 0;
+	dev->phy.lcn40 = kzalloc_obj(*dev->phy.lcn40);
+	return dev->phy.lcn40 ? 0 : -ENOMEM;
 }
 
 static void b43_phy_lcn40_op_free(struct b43_wldev *dev)
 {
+	kfree(dev->phy.lcn40);
+	dev->phy.lcn40 = NULL;
 }
 
 static void b43_phy_lcn40_op_prepare_structs(struct b43_wldev *dev)
 {
+	memset(dev->phy.lcn40, 0, sizeof(*dev->phy.lcn40));
 }
 
 /*
@@ -56,33 +61,96 @@ static void b43_phy_lcn40_set_tx_gain_override(struct b43_wldev *dev,
 	b43_phy_maskset(dev, 0x575, ~0x1000, enable << 12);
 }
 
-/* The TX power control off, from off: the capture has no other case */
+struct lcn40_tx_gains {
+	u8 gm, pga, pad, dac;
+};
+
+static void b43_phy_lcn40_get_tx_gain(struct b43_wldev *dev,
+				      struct lcn40_tx_gains *gains)
+{
+	u16 rfgain0, rfgain1;
+
+	gains->dac = (b43_phy_read(dev, 0x439) & 0x380) >> 7;
+	rfgain0 = b43_phy_read(dev, 0x4b5);
+	rfgain1 = b43_phy_read(dev, 0x4fb);
+	gains->gm = rfgain0 & 0xff;
+	gains->pga = rfgain0 >> 8;
+	gains->pad = rfgain1 & 0xff;
+}
+
+/* As the LCN-PHY's, less 0x4fc and 0x4fd */
+static void b43_phy_lcn40_set_tx_gain(struct b43_wldev *dev,
+				      const struct lcn40_tx_gains *gains)
+{
+	u16 pa_gain = (b43_phy_read(dev, 0x4fb) & 0x7f00) >> 8;
+	u16 dac_ctrl;
+
+	b43_phy_maskset(dev, 0x4b5, 0, gains->gm | gains->pga << 8);
+	b43_phy_maskset(dev, 0x4fb, ~0x7fff, gains->pad | pa_gain << 8);
+	dac_ctrl = (b43_phy_read(dev, 0x439) & 0xc7f) | gains->dac << 7;
+	b43_phy_maskset(dev, 0x439, ~0xfff, dac_ctrl);
+	b43_phy_lcn40_set_tx_gain_override(dev, true);
+}
+
+static void b43_phy_lcn40_set_pa_gain(struct b43_wldev *dev, u8 gain)
+{
+	b43_phy_maskset(dev, 0x4fb, ~0x7f00, gain << 8);
+}
+
+static u8 b43_phy_lcn40_get_bbmult(struct b43_wldev *dev)
+{
+	return b43_lcntab_read(dev, B43_LCNTAB16(0x0, 0x57)) >> 8;
+}
+
+static void b43_phy_lcn40_set_bbmult(struct b43_wldev *dev, u8 m0)
+{
+	b43_lcntab_write(dev, B43_LCNTAB16(0x0, 0x57), m0 << 8);
+}
+
+/*
+ * The TX power control off. From another mode it is the LCN-PHY's, but for
+ * the hardware control, which the capture never leaves.
+ */
 static void b43_phy_lcn40_tx_pwr_ctrl_off(struct b43_wldev *dev)
 {
-	B43_WARN_ON(b43_phy_read(dev, 0x4a4) & B43_LCN_TX_PWR_CTRL_MASK);
+	u16 old = b43_phy_read(dev, 0x4a4) & B43_LCN_TX_PWR_CTRL_MASK;
+
 	b43_phy_mask(dev, 0x6da, ~0x40);
 	b43_phy_set(dev, 0x6a3, 0x10);
 	b43_phy_lcn40_rewrite(dev, 0x4d0);
 	b43_phy_lcn40_rewrite(dev, 0x478);
+	if (old == B43_LCN_TX_PWR_CTRL_OFF)
+		return;
+
+	B43_WARN_ON(old == B43_LCN_TX_PWR_CTRL_HW);
+	b43_phy_lcn40_set_tx_gain_override(dev, true);
+	b43_phy_maskset(dev, 0x4a4, (u16)~B43_LCN_TX_PWR_CTRL_MASK,
+			B43_LCN_TX_PWR_CTRL_OFF);
 }
 
-/* The gains of an index of the TX power table, as the LCN-PHY's less 0x4fc */
+/* The index the gains are at: with the hardware control off, the last set */
+static u8 b43_phy_lcn40_get_current_tx_pwr_idx(struct b43_wldev *dev)
+{
+	B43_WARN_ON((b43_phy_read(dev, 0x4a4) & B43_LCN_TX_PWR_CTRL_MASK) ==
+		    B43_LCN_TX_PWR_CTRL_HW);
+	return dev->phy.lcn40->tx_pwr_curr_idx;
+}
+
+/* The gains of an index of the TX power table */
 static void b43_phy_lcn40_load_tx_pwr_index(struct b43_wldev *dev, u8 index)
 {
 	u32 iq = b43_lcntab_read(dev, B43_LCNTAB32(0x7, 0x140 + index));
 	u32 gain = b43_lcntab_read(dev, B43_LCNTAB32(0x7, 0xc0 + index));
-	u16 pa_gain = (b43_phy_read(dev, 0x4fb) & 0x7f00) >> 8;
-	u16 dac_ctrl;
+	struct lcn40_tx_gains gains = {
+		.gm = gain & 0xff,
+		.pga = (gain >> 8) & 0xff,
+		.pad = (gain >> 16) & 0xff,
+		.dac = (iq >> 28) & 0x7,
+	};
 
-	b43_phy_maskset(dev, 0x4b5, 0, gain & 0xffff);
-	b43_phy_maskset(dev, 0x4fb, ~0x7fff,
-			((gain >> 16) & 0xff) | pa_gain << 8);
-	dac_ctrl = (b43_phy_read(dev, 0x439) & 0xc7f) | ((iq >> 28) & 0x7) << 7;
-	b43_phy_maskset(dev, 0x439, ~0xfff, dac_ctrl);
-	b43_phy_lcn40_set_tx_gain_override(dev, true);
-
-	b43_phy_maskset(dev, 0x4fb, ~0x7f00, ((gain >> 24) & 0x7f) << 8);
-	b43_lcntab_write(dev, B43_LCNTAB16(0x0, 0x57), ((iq >> 20) & 0xff) << 8);
+	b43_phy_lcn40_set_tx_gain(dev, &gains);
+	b43_phy_lcn40_set_pa_gain(dev, (gain >> 24) & 0x7f);
+	b43_phy_lcn40_set_bbmult(dev, (iq >> 20) & 0xff);
 	b43_phy_lcn40_set_tx_gain_override(dev, true);
 
 	b43_phy_maskset(dev, 0x6a6, ~0x1fff,
@@ -91,6 +159,7 @@ static void b43_phy_lcn40_load_tx_pwr_index(struct b43_wldev *dev, u8 index)
 
 static void b43_phy_lcn40_set_tx_pwr_by_index(struct b43_wldev *dev, u8 index)
 {
+	dev->phy.lcn40->tx_pwr_curr_idx = index;
 	b43_phy_lcn40_tx_pwr_ctrl_off(dev);
 	b43_phy_lcn40_load_tx_pwr_index(dev, index);
 	b43_phy_lcn40_rewrite(dev, 0x574);
@@ -109,6 +178,182 @@ static void b43_phy_lcn40_clear_tx_power_offsets(struct b43_wldev *dev)
 	save = b43_lcn40tab_txpwr_lock(dev);
 	b43_lcntab_fill(dev, B43_LCNTAB32(0x7, 0x80), 64, 0);
 	b43_lcn40tab_txpwr_unlock(dev, save);
+}
+
+/* As the LCN-PHY's, with 0x4a5's 9-bit delay */
+static u16 b43_phy_lcn40_rfseq_tbl_adc_pwrup(struct b43_wldev *dev)
+{
+	u16 n1, n2, n3, n4, n5, n6, n;
+
+	n1 = b43_phy_read(dev, 0x4a5) & 0x1ff;
+	n2 = 1 << ((b43_phy_read(dev, 0x4a5) >> 12) & 0x7);
+	n3 = b43_phy_read(dev, 0x40d) & 0xff;
+	n4 = 1 << ((b43_phy_read(dev, 0x40d) >> 8) & 0x7);
+	n5 = b43_phy_read(dev, 0x4a2) & 0xff;
+	n6 = 1 << ((b43_phy_read(dev, 0x4a2) >> 8) & 0x7);
+	n = 2 * (n1 + n2 + n3 + n4 + 2 * (n5 + n6)) + 80;
+
+	return max_t(u16, n, 1600);
+}
+
+/*
+ * As the LCN-PHY's, the SROM's RSSI parameters without vmid's 2 << 8, 0x40b
+ * and 0x40c the HP 2230's
+ */
+static void b43_phy_lcn40_pwrctrl_rssiparams(struct b43_wldev *dev)
+{
+	struct ssbn_sprom *sprom = dev->dev->bus_sprom;
+	u16 rssi = sprom->rssisav2g << 12 | sprom->rssismc2g << 4 |
+		   sprom->rssismf2g;
+
+	b43_phy_mask(dev, 0x4d8, ~0x1);
+	b43_phy_mask(dev, 0x4d8, ~0x2);
+	b43_phy_mask(dev, 0x4d7, ~0x8);
+	b43_phy_maskset(dev, 0x4db, ~0x73ff, rssi);
+	b43_phy_maskset(dev, 0x4dc, ~0x73ff, rssi);
+	b43_phy_maskset(dev, 0x40a, ~0x73ff, rssi);
+	b43_phy_maskset(dev, 0x40b, ~0x73ff, 2 << 12 | 9 << 4 | 5);
+	b43_phy_maskset(dev, 0x40c, ~0x73ff, 1 << 12 | 10 << 4 | 13);
+	b43_radio_set(dev, 0x0c8, 0x100);
+	b43_radio_2065_rewrite(dev, 0x047);
+}
+
+/*
+ * As the LCN-PHY's where wl's order is the same, with its own values (0x4a5's
+ * delay 300 and log2 3, 0x40d's and 0x4a2's 0 << 8, 0x4d7's 1 << 8) and the
+ * 2065's registers in place of the 2064's
+ */
+static void b43_phy_lcn40_tssi_setup(struct b43_wldev *dev)
+{
+	u32 ramp[128];
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(ramp); i++)
+		ramp[i] = i;
+	b43_lcntab_write_bulk(dev, B43_LCNTAB32(0x7, 0), ARRAY_SIZE(ramp), ramp);
+	b43_lcntab_write_bulk(dev, B43_LCNTAB32(0x7, 0x2c0), ARRAY_SIZE(ramp),
+			      ramp);
+
+	b43_phy_lcn40_rewrite(dev, 0x4d9);
+	b43_phy_lcn40_rewrite(dev, 0x4d9);
+	b43_radio_mask(dev, 0x01c, ~0x4);
+	b43_radio_mask(dev, 0x01c, ~0x10);
+	b43_phy_lcn40_rewrite(dev, 0x637);
+	b43_phy_mask(dev, 0x4a4, ~0x4000);
+	b43_phy_set(dev, 0x4a4, 0x8000);
+	b43_phy_mask(dev, 0x4d0, ~0x20);
+	b43_phy_mask(dev, 0x4a4, ~0x1ff);
+	b43_phy_maskset(dev, 0x4a5, ~0x1ff, 300);
+	b43_phy_maskset(dev, 0x4a5, ~0x7000, 3 << 12);
+	b43_phy_mask(dev, 0x4a5, ~0x1000);
+	b43_phy_maskset(dev, 0x40d, ~0xff, 64);
+	b43_phy_maskset(dev, 0x40d, ~0x700, 0);
+	b43_phy_maskset(dev, 0x4a2, ~0xff, 64);
+	b43_phy_maskset(dev, 0x4a2, ~0x700, 0);
+	b43_phy_maskset(dev, 0x4a8, ~0xff, 0x1);
+	b43_phy_lcn40_rewrite(dev, 0x4d0);
+	b43_phy_lcn40_rewrite(dev, 0x50c);
+	b43_phy_set(dev, 0x4a6, 0x8000);
+	b43_phy_maskset(dev, 0x4a6, ~0x1ff, 0xff);
+	b43_phy_maskset(dev, 0x49a, ~0x1ff, 0xff);
+	b43_phy_set(dev, 0x4d7, 0x8);
+	b43_phy_maskset(dev, 0x4d7, ~0x7000, 2 << 12);
+	b43_phy_lcn40_clear_tx_power_offsets(dev);
+
+	b43_lcntab_write(dev, B43_LCNTAB16(0x8, 6),
+			 b43_phy_lcn40_rfseq_tbl_adc_pwrup(dev));
+	b43_phy_set(dev, 0x4a4, 0x1000);
+	b43_radio_set(dev, 0x01f, 0x1);
+	b43_radio_set(dev, 0x0cd, 0x2);
+	b43_radio_2065_rewrite(dev, 0x020);
+	b43_radio_2065_rewrite(dev, 0x0ce);
+	b43_radio_set(dev, 0x01c, 0x1);
+	b43_radio_set(dev, 0x0c3, 0x2);
+	b43_phy_set(dev, 0x4d7, 0x4);
+	b43_phy_maskset(dev, 0x4d7, ~0xf00, 1 << 8);
+	b43_radio_set(dev, 0x018, 0x1);
+	b43_radio_set(dev, 0x024, 0x1);
+	b43_radio_set(dev, 0x0c2, 0x8000);
+	b43_radio_set(dev, 0x042, 0xc0);
+	b43_radio_set(dev, 0x0c8, 0xc0);
+	b43_radio_set(dev, 0x010, 0x1);
+	b43_radio_set(dev, 0x00f, 0x1);
+	b43_phy_lcn40_pwrctrl_rssiparams(dev);
+}
+
+/*
+ * The dummy frame of the idle TSSI estimate, after wl's setup of the
+ * registers the estimate saves. Around b43_dummy_transmission() wl also
+ * holds the Bluetooth coexistence (0x6b4-0x6b8 and 0x6f0), which is not
+ * done here.
+ */
+static void b43_phy_lcn40_dummy_tx(struct b43_wldev *dev)
+{
+	b43_phy_set(dev, 0x4de, 0x200);
+	b43_phy_mask(dev, 0x4de, ~0x200);
+	b43_phy_lcn40_rewrite(dev, 0x410);
+	b43_phy_set(dev, 0x4de, 0x4000);
+	b43_phy_set(dev, 0x4e6, 0x1);
+	b43_phy_lcn40_rewrite(dev, 0x4e5);
+	b43_phy_mask(dev, 0x4e5, ~0x1);
+	b43_phy_mask(dev, 0x4de, ~0x4000);
+
+	b43_dummy_transmission(dev, true, false);
+}
+
+/*
+ * As the LCN-PHY's: the TSSI of a frame sent at index 127 with no baseband
+ * gain. The modes it restores are the power control off only. The field of
+ * 0x4d0 the LCN-PHY's TSSI setup sets to 0x1f8, wl sets to 0x1d3 here.
+ */
+static void b43_phy_lcn40_idle_tssi_est(struct b43_wldev *dev)
+{
+	static const u16 save_regs[] = { 0x410, 0x4de, 0x4e6, 0x4e5 };
+	u16 save_ctrl = b43_phy_read(dev, 0x4a4) & B43_LCN_TX_PWR_CTRL_MASK;
+	u8 save_idx = b43_phy_lcn40_get_current_tx_pwr_idx(dev);
+	u16 save_rf[2], save[ARRAY_SIZE(save_regs)];
+	struct lcn40_tx_gains old_gains;
+	bool old_override;
+	u8 save_bbmult;
+	u16 tssi;
+	int i;
+
+	save_rf[0] = b43_radio_read(dev, 0x0c6);
+	save_rf[1] = b43_radio_read(dev, 0x0c7);
+	for (i = 0; i < ARRAY_SIZE(save_regs); i++)
+		save[i] = b43_phy_read(dev, save_regs[i]);
+	b43_phy_read(dev, 0x4ab);
+
+	b43_phy_lcn40_tx_pwr_ctrl_off(dev);
+	old_override = b43_phy_read(dev, 0x43b) & 0x40;
+	b43_phy_lcn40_get_tx_gain(dev, &old_gains);
+	b43_phy_lcn40_set_tx_gain_override(dev, true);
+	b43_phy_lcn40_set_tx_pwr_by_index(dev, 127);
+	b43_phy_set(dev, 0x4d7, 0x1);
+	b43_phy_set(dev, 0x4d7, 0x40);
+	b43_phy_lcn40_tssi_setup(dev);
+
+	save_bbmult = b43_phy_lcn40_get_bbmult(dev);
+	b43_phy_lcn40_set_bbmult(dev, 0);
+	b43_phy_lcn40_dummy_tx(dev);
+	b43_phy_read(dev, 0x4ab);
+
+	tssi = b43_phy_read(dev, 0x63e) & 0x1ff;
+	b43_phy_maskset(dev, 0x4a6, ~0x1ff, tssi);
+	b43_phy_mask(dev, 0x44c, ~0x1000);
+
+	b43_phy_lcn40_set_bbmult(dev, save_bbmult);
+	b43_phy_lcn40_set_tx_gain_override(dev, old_override);
+	b43_phy_lcn40_set_tx_gain(dev, &old_gains);
+	b43_phy_lcn40_set_tx_pwr_by_index(dev, save_idx);
+	B43_WARN_ON(save_ctrl != B43_LCN_TX_PWR_CTRL_OFF);
+	b43_phy_lcn40_tx_pwr_ctrl_off(dev);
+
+	b43_radio_maskset(dev, 0x0c6, 0, save_rf[0]);
+	b43_radio_maskset(dev, 0x0c7, 0, save_rf[1]);
+	b43_phy_maskset(dev, 0x4d0, (u16)~(0x1ff << 6), 0x1d3 << 6);
+	for (i = 0; i < ARRAY_SIZE(save_regs); i++)
+		b43_phy_write(dev, save_regs[i], save[i]);
 }
 
 /*
@@ -294,6 +539,7 @@ static int b43_phy_lcn40_op_init(struct b43_wldev *dev)
 	b43_phy_lcn40_baseband_init(dev);
 	b43_radio_2065_init(dev);
 	b43_phy_lcn40_clear_tx_power_offsets(dev);
+	b43_phy_lcn40_idle_tssi_est(dev);
 
 	b43err(dev->wl, "LCN40-PHY: init incomplete\n");
 	return -EOPNOTSUPP;

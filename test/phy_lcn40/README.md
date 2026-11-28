@@ -39,22 +39,24 @@ On 2026-11-27, `--min-block 8 --gap-tol 2`:
 
 | capture | raw | PHY+radio |
 |---|---|---|
-| attach | 3109/33020 = 9.42% | 4233/29903 = 14.16% |
+| attach | 3754/33297 = 11.27% | 5128/29903 = 17.15% |
 
 b43 follows wl through the radio's switch on, the static tables, the TX gain
 table, the switch control table, the power offsets, the PAPD table's clear,
 the baseband init with the TX gains of index 40, the 2065's static registers,
-its RC calibration's three passes, the filters' codes from it and the clear
-of the TX power offsets (#3395-#7837), then its init stops: what comes next
-is the idle TSSI estimate (#7838-#8905), whose start is the LCN-PHY's.
+its RC calibration's three passes, the filters' codes from it, the clear of
+the TX power offsets and the idle TSSI estimate (#3395-#8905), then its init
+stops: what comes next is a write of table 7 at 0 inside wl's 0x44b (#8906).
 
 Of that stretch b43 leaves out wl's write of 0x40 after the first pass of the
 RC calibration (0xc to 0x3) and its writes of 0x53c and 0x53d (0x0b8e and
 0x1da6) after the filters, whether constants or from the calibration not
 being known. Which of the two codes goes in which field of 0x933-0x937 is
-fitted on this board's one calibration, where they are 7 and 8. wl's reads
-and read-modify-writes whose use is not known are kept: the
-read-modify-writes that change no bit on this board go through
+fitted on this board's one calibration, where they are 7 and 8. Around the
+idle TSSI estimate's dummy frame wl holds the Bluetooth coexistence
+(0x6b4-0x6b8, 0x6f0), which b43 does not do: those are core ops, in the raw
+line only. wl's reads and read-modify-writes whose use is not known are kept:
+the read-modify-writes that change no bit on this board go through
 `b43_phy_lcn40_rewrite()` and `b43_radio_2065_rewrite()`, those that do
 change bits mask the bits they change. The raw line also counts the PHY_VER
 reads of the posted writes' flush and wl's reads of MACCTL among the radio's
@@ -62,5 +64,6 @@ writes, which fall where wl's do only once b43 counts its flush as wl does.
 
 ## Environment
 
-`LCN_NVRAM` (the board's nvram), `LCN_CHANNEL` (1-14, default 1), `LCN_DEBUG=1`
-(each read past the window on stderr).
+`LCN_NVRAM` (the board's nvram: its board flags and 2.4 GHz RSSI parameters),
+`LCN_CHANNEL` (1-14, default 1), `LCN_DEBUG=1` (each read past the window on
+stderr).

@@ -12,6 +12,7 @@ static struct ieee80211_channel chan = {
 	.band = NL80211_BAND_2GHZ,
 };
 static struct ieee80211_hw hw;
+static struct b43_phy_lcn40 phy_lcn40;
 static struct b43_wl wl;
 static struct bcmn_host_ops agent_ops;
 static struct bcmn_bus agent_bus;
@@ -77,6 +78,9 @@ static void fill_sprom(void)
 	sprom.boardflags_hi = bf >> 16;
 	sprom.boardflags2_lo = bf2 & 0xffff;
 	sprom.boardflags2_hi = bf2 >> 16;
+	sprom.rssismf2g = lcn_nvram("rssismf2g", 0);
+	sprom.rssismc2g = lcn_nvram("rssismc2g", 0);
+	sprom.rssisav2g = lcn_nvram("rssisav2g", 0);
 }
 
 static struct b43_wldev *setup(void)
@@ -113,6 +117,7 @@ static struct b43_wldev *setup(void)
 	wldev.dev = &busdev;
 	wldev.wl = &wl;
 	wldev.phy.ops = &b43_phyops_lcn40;
+	wldev.phy.lcn40 = &phy_lcn40;
 	wldev.phy.type = B43_PHYTYPE_LCN40;
 	wldev.phy.rev = 3;
 	wldev.phy.radio_ver = 0x2065;

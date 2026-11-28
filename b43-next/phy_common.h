@@ -228,6 +228,7 @@ struct b43_phy_n;
 struct b43_phy_lp;
 struct b43_phy_ht;
 struct b43_phy_lcn;
+struct b43_phy_lcn40;
 
 struct b43_phy {
 	/* IOCTL PHY bandwidth bits, 0 until b43_phy_bw_clk_set(). */
@@ -254,6 +255,8 @@ struct b43_phy {
 		struct b43_phy_ht *ht;
 		/* LCN-PHY specific information */
 		struct b43_phy_lcn *lcn;
+		/* LCN40-PHY specific information */
+		struct b43_phy_lcn40 *lcn40;
 		/* AC-PHY specific information */
 		struct b43_phy_ac *ac;
 	};
