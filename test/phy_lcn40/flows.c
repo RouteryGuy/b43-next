@@ -81,6 +81,9 @@ static void fill_sprom(void)
 	sprom.rssismf2g = lcn_nvram("rssismf2g", 0);
 	sprom.rssismc2g = lcn_nvram("rssismc2g", 0);
 	sprom.rssisav2g = lcn_nvram("rssisav2g", 0);
+	sprom.pa0b0 = lcn_nvram("pa0b0", 0);
+	sprom.pa0b1 = lcn_nvram("pa0b1", 0);
+	sprom.pa0b2 = lcn_nvram("pa0b2", 0);
 }
 
 static struct b43_wldev *setup(void)

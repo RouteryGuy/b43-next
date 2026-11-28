@@ -18,4 +18,13 @@
 #define B43_LCN_TX_PWR_CTRL_RATE_OFFSET		0x340
 #define B43_LCN_TX_PWR_RATES			20
 
+/* wlc_lcnphy_tssi2dbm: the power of a TSSI, from the PA's SROM parameters */
+static inline s32 b43_lcn_tssi2dbm(s32 tssi, s32 a1, s32 b0, s32 b1)
+{
+	s32 a = 32768 + a1 * tssi;
+	s32 b = 1024 * b0 + 64 * b1 * tssi;
+
+	return (2 * b + a) / (2 * a);
+}
+
 #endif /* B43_PHY_LCN_COMMON_H_ */

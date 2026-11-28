@@ -1039,15 +1039,6 @@ static void b43_phy_lcn_idle_tssi_est(struct b43_wldev *dev)
 	b43_radio_set(dev, 0x112, 0x80);
 }
 
-/* wlc_lcnphy_tssi2dbm */
-static s32 b43_phy_lcn_tssi2dbm(s32 tssi, s32 a1, s32 b0, s32 b1)
-{
-	s32 a = 32768 + a1 * tssi;
-	s32 b = 1024 * b0 + 64 * b1 * tssi;
-
-	return (2 * b + a) / (2 * a);
-}
-
 /* The power of each TSSI, from the PA's SROM parameters */
 static void b43_phy_lcn_load_tssi_pwr(struct b43_wldev *dev)
 {
@@ -1057,9 +1048,9 @@ static void b43_phy_lcn_load_tssi_pwr(struct b43_wldev *dev)
 	s32 pwr, min_pwr;
 	int tssi;
 
-	min_pwr = b43_phy_lcn_tssi2dbm(125, a1, b0, b1);
+	min_pwr = b43_lcn_tssi2dbm(125, a1, b0, b1);
 	for (tssi = 0; tssi < 128; tssi++) {
-		pwr = b43_phy_lcn_tssi2dbm(tssi, a1, b0, b1);
+		pwr = b43_lcn_tssi2dbm(tssi, a1, b0, b1);
 		b43_lcntab_write(dev, B43_LCNTAB32(0x7, tssi),
 				 max(pwr, min_pwr));
 	}

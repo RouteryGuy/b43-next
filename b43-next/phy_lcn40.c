@@ -356,6 +356,24 @@ static void b43_phy_lcn40_idle_tssi_est(struct b43_wldev *dev)
 		b43_phy_write(dev, save_regs[i], save[i]);
 }
 
+/* As the LCN-PHY's, without its floor at the power of TSSI 125 */
+static void b43_phy_lcn40_load_tssi_pwr(struct b43_wldev *dev)
+{
+	struct ssbn_sprom *sprom = dev->dev->bus_sprom;
+	s32 b0 = (s16)sprom->pa0b0, b1 = (s16)sprom->pa0b1;
+	s32 a1 = (s16)sprom->pa0b2;
+	u32 pwr[128];
+	u16 save;
+	int tssi;
+
+	for (tssi = 0; tssi < ARRAY_SIZE(pwr); tssi++)
+		pwr[tssi] = b43_lcn_tssi2dbm(tssi, a1, b0, b1);
+
+	save = b43_lcn40tab_txpwr_lock(dev);
+	b43_lcntab_write_bulk(dev, B43_LCNTAB32(0x7, 0), ARRAY_SIZE(pwr), pwr);
+	b43_lcn40tab_txpwr_unlock(dev, save);
+}
+
 /*
  * The RF overrides cleared, then the TX gains of index 40. What wl reads
  * 0x550, 0xa53 and 0xa52 for is not known.
@@ -540,6 +558,7 @@ static int b43_phy_lcn40_op_init(struct b43_wldev *dev)
 	b43_radio_2065_init(dev);
 	b43_phy_lcn40_clear_tx_power_offsets(dev);
 	b43_phy_lcn40_idle_tssi_est(dev);
+	b43_phy_lcn40_load_tssi_pwr(dev);
 
 	b43err(dev->wl, "LCN40-PHY: init incomplete\n");
 	return -EOPNOTSUPP;

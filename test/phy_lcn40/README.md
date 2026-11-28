@@ -39,14 +39,15 @@ On 2026-11-27, `--min-block 8 --gap-tol 2`:
 
 | capture | raw | PHY+radio |
 |---|---|---|
-| attach | 3754/33297 = 11.27% | 5128/29903 = 17.15% |
+| attach | 3906/33415 = 11.69% | 5388/29903 = 18.02% |
 
 b43 follows wl through the radio's switch on, the static tables, the TX gain
 table, the switch control table, the power offsets, the PAPD table's clear,
 the baseband init with the TX gains of index 40, the 2065's static registers,
 its RC calibration's three passes, the filters' codes from it, the clear of
-the TX power offsets and the idle TSSI estimate (#3395-#8905), then its init
-stops: what comes next is a write of table 7 at 0 inside wl's 0x44b (#8906).
+the TX power offsets, the idle TSSI estimate and the power of each TSSI
+(#3395-#9176), then its init stops: what comes next starts with 0x4d0
+(#9177).
 
 Of that stretch b43 leaves out wl's write of 0x40 after the first pass of the
 RC calibration (0xc to 0x3) and its writes of 0x53c and 0x53d (0x0b8e and
@@ -64,6 +65,6 @@ writes, which fall where wl's do only once b43 counts its flush as wl does.
 
 ## Environment
 
-`LCN_NVRAM` (the board's nvram: its board flags and 2.4 GHz RSSI parameters),
-`LCN_CHANNEL` (1-14, default 1), `LCN_DEBUG=1` (each read past the window on
-stderr).
+`LCN_NVRAM` (the board's nvram: its board flags, 2.4 GHz RSSI and PA
+parameters), `LCN_CHANNEL` (1-14, default 1), `LCN_DEBUG=1` (each read past
+the window on stderr).
