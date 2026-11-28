@@ -8,7 +8,8 @@
 /*
  * The tones the PHYs play from their sample buffers: a tone of @freq kHz at
  * @rate MHz turns by b43_tone_rot() degrees Q16 per sample, and its sample
- * at an angle is b43_tone_sample() of it, whole degrees, @amp the amplitude.
+ * at an angle is b43_tone_sample() of it, whole degrees, @amp the amplitude;
+ * b43_tone_sample_fine() keeps the angle's fraction.
  */
 static inline s32 b43_tone_rot(u32 freq, u32 rate)
 {
@@ -16,6 +17,7 @@ static inline s32 b43_tone_rot(u32 freq, u32 rate)
 }
 
 struct cordic_iq b43_tone_sample(s32 angle, u16 amp);
+struct cordic_iq b43_tone_sample_fine(s32 angle, u16 amp);
 
 /* A sample as the buffers of N, HT and AC hold it: I and Q, 10 bits each */
 static inline u32 b43_tone_pack10(struct cordic_iq s)

@@ -1127,18 +1127,6 @@ static void b43_phy_lcn_txrx_spur_avoidance_mode(struct b43_wldev *dev,
  * Calibrations.
  **************************************************/
 
-static const u16 b43_phy_lcn_iqcal_loft_ladder[] = {
-	0x0200, 0x0300, 0x0400, 0x0600, 0x0800, 0x0b00, 0x1000, 0x1001,
-	0x1002, 0x1003, 0x1004, 0x1005, 0x1006, 0x1007, 0x1707, 0x2007,
-	0x2d07, 0x4007, 0x5b07, 0x8007,
-};
-
-static const u16 b43_phy_lcn_iqcal_ir_ladder[] = {
-	0x0100, 0x0200, 0x0400, 0x0600, 0x0800, 0x0b00, 0x1000, 0x1700,
-	0x2000, 0x2d00, 0x4000, 0x4001, 0x4002, 0x4003, 0x4004, 0x4005,
-	0x4006, 0x4007, 0x5b07, 0x8007,
-};
-
 /* The radio registers of the TX I/Q-LO calibration's loopback */
 /* wl's: brcmsmac's 20, with 0x0ff again and 0x0c0, 0x0ca, 0x0c5 */
 static const u16 b43_phy_lcn_iqlo_loopback_regs[] = {
@@ -1221,18 +1209,10 @@ static void b43_phy_lcn_start_tx_tone(struct b43_wldev *dev, s32 freq,
 				      u16 max, bool iqcal)
 {
 	u32 samples[64];
-	u16 n, k;
-	s32 rot;
+	u16 n;
 
 	b43_phy_lcn_deaf_mode(dev, true);
-	for (k = 1; ; k++) {
-		n = 40000 * k / abs(freq);
-		if (n * abs(freq) == 40000 * k)
-			break;
-	}
-	rot = b43_tone_rot(freq, 40);
-	for (k = 0; k < n; k++)
-		samples[k] = b43_tone_pack10(b43_tone_sample(k * rot, max));
+	n = b43_lcn_tone_samples(freq, max, false, samples);
 
 	b43_phy_mask(dev, 0x6d6, ~0x3);
 	b43_phy_set(dev, 0x6da, 0x8);
@@ -1334,21 +1314,6 @@ static void b43_phy_lcn_tx_iqlo_loopback_cleanup(struct b43_wldev *dev,
 				save[i]);
 }
 
-static bool b43_phy_lcn_iqcal_active(struct b43_wldev *dev)
-{
-	return b43_phy_read(dev, 0x451) & 0xc000;
-}
-
-/* wlc_lcnphy_iqcal_wait */
-static bool b43_phy_lcn_iqcal_wait(struct b43_wldev *dev)
-{
-	int i;
-
-	for (i = 0; i <= 5000 && b43_phy_lcn_iqcal_active(dev); i++)
-		udelay(100);
-	return !b43_phy_lcn_iqcal_active(dev);
-}
-
 /*
  * The radio's LO coefficients at 0, wlc_lcnphy_set_tx_iqlo_coeffs()' 0x88:
  * wl's at the periodic calibration's start (#8437) and before the TX
@@ -1415,11 +1380,11 @@ static void b43_phy_lcn_tx_iqlo_cal(struct b43_wldev *dev,
 	b43_phy_write(dev, 0x453, 0xaa9);
 	b43_phy_write(dev, 0x93d, 0xc0);
 	b43_lcntab_write_bulk(dev, B43_LCNTAB16(0x0, 0),
-			      ARRAY_SIZE(b43_phy_lcn_iqcal_loft_ladder),
-			      b43_phy_lcn_iqcal_loft_ladder);
+			      ARRAY_SIZE(b43_lcntab_iqcal_loft_ladder),
+			      b43_lcntab_iqcal_loft_ladder);
 	b43_lcntab_write_bulk(dev, B43_LCNTAB16(0x0, 32),
-			      ARRAY_SIZE(b43_phy_lcn_iqcal_ir_ladder),
-			      b43_phy_lcn_iqcal_ir_ladder);
+			      ARRAY_SIZE(b43_lcntab_iqcal_ir_ladder),
+			      b43_lcntab_iqcal_ir_ladder);
 	b43_phy_lcn_start_tx_tone(dev, 3750, 88, true);
 	b43_phy_write(dev, 0x6da, 0xffff);
 	/* wl reads the control's mode here in every calibration, use unknown */
@@ -1433,7 +1398,7 @@ static void b43_phy_lcn_tx_iqlo_cal(struct b43_wldev *dev,
 			b43_lcntab_write(dev, B43_LCNTAB16(0x0, 69), zero);
 		}
 		b43_phy_write(dev, 0x451, cmds[i]);
-		if (!b43_phy_lcn_iqcal_wait(dev)) {
+		if (!b43_lcn_iqcal_wait(dev)) {
 			b43err(dev->wl, "TX I/Q-LO calibration timed out\n");
 			goto cleanup;
 		}

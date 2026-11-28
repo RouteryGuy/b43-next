@@ -13,6 +13,11 @@ struct b43_phy_lcn40 {
 	u16 tssi_tx_cnt;
 	/* The temperature sense's values, 0x476, 0x477, 0x479 and 0x47a */
 	u16 sense[4];
+	/* The TX I/Q-LO calibration's results, and whether it ran */
+	s16 txiqcc[2];
+	u16 txdidq;
+	u16 loft[4];
+	bool tx_iqlo_done;
 };
 
 #define B43_LCN40_SENSE(i)	(0x476 + (i) + ((i) >= 2))

@@ -39,7 +39,7 @@ On 2026-11-27, `--min-block 8 --gap-tol 2`:
 
 | capture | raw | PHY+radio |
 |---|---|---|
-| attach | 4415/33418 = 13.21% | 5892/29903 = 19.70% |
+| attach | 8220/33733 = 24.37% | 9969/29903 = 33.34% |
 
 b43 follows wl through the radio's switch on, the static tables, the TX gain
 table, the switch control table, the power offsets, the PAPD table's clear,
@@ -48,9 +48,11 @@ its RC calibration's three passes, the filters' codes from it, the clear of
 the TX power offsets, the idle TSSI estimate, the power of each TSSI and the
 hardware power control on (#3395-#9219), then the channel switch: the 2065's
 tune, the TX filters, the channel's tweaks and the temperature sense
-(#9220-#9691), which b43 makes inside the init as wl does, and after it the
-PLL's update and another sense (#9692-#9840). wl's calibrations follow, from
-the hardware power control off (#9841).
+(#9220-#9691), which b43 makes inside the init as wl does, then the periodic
+calibration: deaf, the PLL's update, another sense, the TX I/Q-LO calibration
+with its coefficients into the TX power table, another idle TSSI estimate
+(#9692-#14507). What wl does next starts with the radio's 0x21 and 0x22
+(#14508).
 
 Each channel's first switch of wl's scans, flow `switch`, from wl's write of
 the channel to the SHM to its read of the frame count that ends every switch:

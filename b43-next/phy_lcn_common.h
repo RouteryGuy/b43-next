@@ -2,7 +2,9 @@
 #ifndef B43_PHY_LCN_COMMON_H_
 #define B43_PHY_LCN_COMMON_H_
 
+#include <linux/delay.h>
 #include "phy_common.h"
+#include "calibrate.h"
 
 /* What the LCN-PHY and the LCN40-PHY share of their registers */
 #define B43_PHY_LCN_TABLE_ADDR			B43_PHY_OFDM(0x055) /* Table address */
@@ -35,6 +37,44 @@ static inline void b43_lcn_latch_tx_iir_filter(struct b43_wldev *dev)
 	b43_phy_set(dev, 0x6d3, 0x8000);
 	b43_phy_mask(dev, 0x6d3, (u16)~0x8000);
 	b43_phy_mask(dev, 0x6da, (u16)~0x8000);
+}
+
+/*
+ * One period of a tone of @freq kHz and amplitude @max at 40 MHz, packed for
+ * table 0x15: the number of samples. wl's LCN-PHY takes their angles in
+ * whole degrees, its LCN40-PHY keeps the fraction (@fine).
+ */
+static inline u16 b43_lcn_tone_samples(s32 freq, u16 max, bool fine,
+				       u32 *samples)
+{
+	s32 rot = b43_tone_rot(freq, 40);
+	u16 n, k;
+
+	for (k = 1; ; k++) {
+		n = 40000 * k / abs(freq);
+		if (n * abs(freq) == 40000 * k)
+			break;
+	}
+	for (k = 0; k < n; k++)
+		samples[k] = b43_tone_pack10(fine ?
+				b43_tone_sample_fine(k * rot, max) :
+				b43_tone_sample(k * rot, max));
+	return n;
+}
+
+static inline bool b43_lcn_iqcal_active(struct b43_wldev *dev)
+{
+	return b43_phy_read(dev, 0x451) & 0xc000;
+}
+
+/* wlc_lcnphy_iqcal_wait */
+static inline bool b43_lcn_iqcal_wait(struct b43_wldev *dev)
+{
+	int i;
+
+	for (i = 0; i <= 5000 && b43_lcn_iqcal_active(dev); i++)
+		udelay(100);
+	return !b43_lcn_iqcal_active(dev);
 }
 
 #endif /* B43_PHY_LCN_COMMON_H_ */
