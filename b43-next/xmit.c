@@ -1977,11 +1977,13 @@ void b43_rx(struct b43_wldev *dev, struct sk_buff *skb, const void *_rxhdr)
 	chanstat = get_unaligned_le16(b43_rxhdr_at(rxhdr, fh->rx_channel));
 
 	/* The channel field of the older microcode is (cookie << 3) | phytype,
-	 * and three bits cannot carry B43_PHYTYPE_AC. What the AC microcode
-	 * puts there is not known, so on AC the PHY type comes from the device
-	 * and the band from the channel the radio is tuned to. */
-	if (dev->phy.type == B43_PHYTYPE_AC) {
-		phytype = B43_PHYTYPE_AC;
+	 * and three bits cannot carry B43_PHYTYPE_AC or B43_PHYTYPE_LCN40.
+	 * What their microcode puts there is not known, so on them the PHY
+	 * type comes from the device and the band from the channel the radio
+	 * is tuned to. */
+	if (dev->phy.type == B43_PHYTYPE_AC ||
+	    dev->phy.type == B43_PHYTYPE_LCN40) {
+		phytype = dev->phy.type;
 		rx_5ghz = b43_current_band(dev->wl) == NL80211_BAND_5GHZ;
 	} else {
 		phytype = chanstat & B43_RX_CHAN_PHYTYPE;
@@ -2132,6 +2134,10 @@ void b43_rx(struct b43_wldev *dev, struct sk_buff *skb, const void *_rxhdr)
 			status.chain_signal[1] = rxhdr->power1;
 		}
 		break;
+	case B43_PHYTYPE_LCN40:
+		/* Where the microcode puts the power is not known */
+		status.flag |= RX_FLAG_NO_SIGNAL_VAL;
+		break;
 	case B43_PHYTYPE_B:
 	case B43_PHYTYPE_G:
 	case B43_PHYTYPE_LP:
@@ -2219,6 +2225,7 @@ void b43_rx(struct b43_wldev *dev, struct sk_buff *skb, const void *_rxhdr)
 				       dev->phy.chandef->center_freq1;
 		break;
 	case B43_PHYTYPE_AC:
+	case B43_PHYTYPE_LCN40:
 		status.band = b43_current_band(dev->wl);
 		status.freq = dev->wl->hw->conf.chandef.chan->center_freq;
 		break;
