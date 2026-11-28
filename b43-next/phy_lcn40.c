@@ -9,6 +9,7 @@
 #include "b43.h"
 #include "phy_lcn_common.h"
 #include "phy_lcn40.h"
+#include "radio_2065.h"
 #include "tables_phy_lcn_common.h"
 #include "tables_phy_lcn40.h"
 
@@ -32,6 +33,19 @@ static void b43_phy_lcn40_op_prepare_structs(struct b43_wldev *dev)
 static void b43_phy_lcn40_rewrite(struct b43_wldev *dev, u16 reg)
 {
 	b43_phy_set(dev, reg, 0);
+}
+
+/* The same for a register of the radio */
+static void b43_radio_2065_rewrite(struct b43_wldev *dev, u16 reg)
+{
+	b43_radio_set(dev, reg, 0);
+}
+
+/* The field @mask of a radio register set to @val */
+static void b43_radio_2065_mod(struct b43_wldev *dev, u16 reg, u16 mask,
+			       u16 val)
+{
+	b43_radio_maskset(dev, reg, (u16)~mask, val & mask);
 }
 
 static void b43_phy_lcn40_set_tx_gain_override(struct b43_wldev *dev,
@@ -117,6 +131,78 @@ static void b43_phy_lcn40_baseband_init(struct b43_wldev *dev)
 	b43_phy_set(dev, 0xa57, 0x200);
 }
 
+/* What the RC calibration reads at the end of its passes */
+struct b43_radio_2065_rccal {
+	u16 code[3];
+	u16 stat[3];
+};
+
+/*
+ * The RC calibration: three passes of the engine, as the 2057's and the
+ * 2069's. After each, wl reads the status once more, then the code, the
+ * status or both. Left out, as what they are for is not known: wl's reads
+ * of 0x40 and of the code before the first pass, and after it its write of
+ * 0x40 (0xc to 0x3 on the HP 2230) and another read of the code.
+ */
+static bool b43_radio_2065_rccal(struct b43_wldev *dev,
+				 struct b43_radio_2065_rccal *res)
+{
+	static const struct {
+		u8 mode, nloop;
+		bool code, stat;
+	} passes[] = {
+		{ 0, 0x63, true, false },
+		{ 1, 0x63, true, true },
+		{ 2, 0x30, false, true },
+	};
+	bool ok = true;
+	int i;
+
+	memset(res, 0, sizeof(*res));
+
+	b43_radio_set(dev, R2065_RCCAL_CFG, R2065_RCCAL_CFG_INIT);
+	b43_radio_mask(dev, R2065_RCCAL_KICK, ~R2065_RCCAL_KICK_GO);
+	b43_radio_mask(dev, R2065_RCCAL_CFG, ~R2065_RCCAL_CFG_START);
+	b43_radio_set(dev, R2065_RCCAL_CFG, R2065_RCCAL_CFG_START);
+	b43_radio_2065_rewrite(dev, 0x00a);
+	b43_radio_set(dev, 0x0c8, 0x1);
+	b43_radio_set(dev, 0x07b, 0x4000);
+	b43_radio_maskset(dev, R2065_RCCAL_SEED, 0, 0xc6);
+
+	for (i = 0; i < ARRAY_SIZE(passes); i++) {
+		b43_radio_2065_mod(dev, R2065_RCCAL_CFG,
+				   R2065_RCCAL_CFG_MODE | R2065_RCCAL_CFG_START,
+				   passes[i].mode << R2065_RCCAL_CFG_MODE_SHIFT |
+				   R2065_RCCAL_CFG_START);
+		/* The first pass's seed is the one written above */
+		if (i)
+			b43_radio_maskset(dev, R2065_RCCAL_SEED, 0, 0xc6);
+		b43_radio_2065_mod(dev, R2065_RCCAL_KICK,
+				   R2065_RCCAL_KICK_NLOOP | R2065_RCCAL_KICK_GO,
+				   passes[i].nloop << R2065_RCCAL_KICK_NLOOP_SHIFT |
+				   R2065_RCCAL_KICK_GO);
+
+		if (!b43_radio_wait_value(dev, R2065_RCCAL_STAT,
+					  R2065_RCCAL_STAT_DONE,
+					  R2065_RCCAL_STAT_DONE, 10, 5000)) {
+			b43err(dev->wl, "radio 2065: RC calibration pass %d timed out\n",
+			       i);
+			ok = false;
+		}
+		b43_radio_read(dev, R2065_RCCAL_STAT);
+		if (passes[i].code)
+			res->code[i] = b43_radio_read(dev, R2065_RCCAL_CODE);
+		if (passes[i].stat)
+			res->stat[i] = b43_radio_read(dev, R2065_RCCAL_STAT);
+
+		b43_radio_mask(dev, R2065_RCCAL_KICK, ~R2065_RCCAL_KICK_GO);
+		b43_radio_mask(dev, R2065_RCCAL_CFG, ~R2065_RCCAL_CFG_START);
+	}
+
+	b43_radio_mask(dev, 0x07b, ~0x4000);
+	return ok;
+}
+
 static void b43_radio_2065_init(struct b43_wldev *dev)
 {
 	static const struct { u16 reg; u16 val; } regs[] = {
@@ -132,10 +218,21 @@ static void b43_radio_2065_init(struct b43_wldev *dev)
 		{ 0x099, 0x0000 }, { 0x09a, 0x016e }, { 0x09b, 0x4ccd }, { 0x09d, 0x00c0 },
 		{ 0x09e, 0x5540 }, { 0x0c9, 0x8000 }, { 0x0d3, 0x00cc },
 	};
+	struct b43_radio_2065_rccal rccal;
 	int i;
 
 	for (i = 0; i < ARRAY_SIZE(regs); i++)
 		b43_radio_write(dev, regs[i].reg, regs[i].val);
+
+	b43_radio_maskset(dev, 0x03f, ~0x6, 0x4);
+	b43_radio_set(dev, 0x00c, 0x1102);
+	b43_lcntab_write(dev, B43_LCNTAB16(0x00, 0x55), 0);
+	b43_radio_2065_rewrite(dev, 0x00a);
+	b43_radio_mask(dev, 0x0c9, (u16)~0x8000);
+	b43_radio_set(dev, 0x0c3, 0x40);
+	b43_radio_set(dev, 0x002, 0x10);
+
+	b43_radio_2065_rccal(dev, &rccal);
 }
 
 static int b43_phy_lcn40_op_init(struct b43_wldev *dev)
