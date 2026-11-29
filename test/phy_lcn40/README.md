@@ -39,7 +39,7 @@ On 2026-11-29, `--min-block 8 --gap-tol 2`:
 
 | capture | raw | PHY+radio |
 |---|---|---|
-| attach | 27185/35198 = 77.23% | 29899/29903 = 99.99% |
+| attach | 27213/35192 = 77.33% | 29903/29903 = 100.00% |
 
 b43 follows wl through the radio's switch on, the static tables, the TX gain
 table, the switch control table, the power offsets, the PAPD table's clear,
@@ -81,16 +81,18 @@ watchdog has moved the hardware control's start index (0x473 into 0x4a4)
 and the RX gain it keeps in 0xa57's high byte, which b43 does not do yet.
 After that calibration wl writes back its new results.
 
-Of that stretch b43 leaves out wl's write of 0x40 after the first pass of the
-RC calibration (0xc to 0x3) and its writes of 0x53c and 0x53d (0x0b8e and
-0x1da6) after the filters, whether constants or from the calibration not
-being known. Which of the two codes goes in which field of 0x933-0x937 is
-fitted on this board's one calibration, where they are 7 and 8; so are the
-PAPD's power window and its last entry's minimum, to values inside the bounds
-the capture puts them in, and its search starting at half the hardware
-control's index. Around the idle TSSI estimate's dummy frame and each PAPD
-round wl holds the Bluetooth coexistence (0x6b4-0x6b8, 0x6f0), which b43 does
-not do: those are core ops, in the raw line only. wl's reads and
+Radio 0x40 after the first pass of the RC calibration (0xc to 0x3) and 0x53c
+and 0x53d after the filters (0x0b8e and 0x1da6, LPF values) are written as
+constants: in the whole capture wl writes them once, reads no value they are,
+and of the RC calibration reads only its codes, 7 and 8, on which they could
+depend; a unit with other codes would tell. Which of the two codes goes in
+which field of 0x933-0x937 is fitted on this board's one calibration, where
+they are 7 and 8; so are the PAPD's power window and its last entry's
+minimum, to values inside the bounds the capture puts them in, and its search
+starting at half the hardware control's index. Around the idle TSSI
+estimate's dummy frame and each PAPD round wl holds the Bluetooth coexistence
+(0x6b4-0x6b8, 0x6f0), which b43 does not do: those are core ops, in the raw
+line only. wl's reads and
 read-modify-writes whose use is not known are kept: the read-modify-writes
 that change no bit on this board go through `b43_phy_lcn40_rewrite()` and
 `b43_radio_2065_rewrite()`, those that do change bits mask the bits they

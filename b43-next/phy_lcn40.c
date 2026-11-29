@@ -613,8 +613,10 @@ static bool b43_radio_2065_rccal(struct b43_wldev *dev,
 		b43_radio_read(dev, R2065_RCCAL_STAT);
 		if (passes[i].code)
 			res->code[i] = b43_radio_read(dev, R2065_RCCAL_CODE);
-		if (!i)
+		if (!i) {
+			b43_radio_maskset(dev, 0x040, 0, 0x3);
 			b43_radio_read(dev, R2065_RCCAL_CODE);
+		}
 		if (passes[i].stat)
 			res->stat[i] = b43_radio_read(dev, R2065_RCCAL_STAT);
 
@@ -678,6 +680,13 @@ static void b43_radio_2065_init(struct b43_wldev *dev)
 
 	b43_radio_2065_rccal(dev, &rccal);
 	b43_phy_lcn40_set_rc_filters(dev, &rccal);
+	/*
+	 * The LPF's values, of the magnitude of the AC radio's RC counts. wl
+	 * reads no count: of the RC calibration only its codes, 7 and 8 here,
+	 * which these could still depend on.
+	 */
+	b43_phy_write(dev, 0x53c, 0x0b8e);
+	b43_phy_write(dev, 0x53d, 0x1da6);
 }
 
 /**************************************************
