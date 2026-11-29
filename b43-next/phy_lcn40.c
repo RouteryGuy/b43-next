@@ -15,8 +15,20 @@
 #include "tables_phy_lcn40.h"
 #include "ppr.h"
 
+/*
+ * The board's values come from a rev 9 or 10 SPROM: its rates' powers, its
+ * CCK offset, its PA and RSSI parameters. Read wrong, bcma leaves the SPROM
+ * zeroed, and the PHY would run on none of them.
+ */
 static int b43_phy_lcn40_op_allocate(struct b43_wldev *dev)
 {
+	u8 rev = dev->dev->bus_sprom->revision;
+
+	if (rev != 9 && rev != 10) {
+		b43err(dev->wl, "LCN40-PHY: SPROM revision %u, not 9 or 10: "
+		       "not starting without the board's values\n", rev);
+		return -ENODEV;
+	}
 	dev->phy.lcn40 = kzalloc_obj(*dev->phy.lcn40);
 	return dev->phy.lcn40 ? 0 : -ENOMEM;
 }
