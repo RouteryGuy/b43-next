@@ -11,8 +11,8 @@
 # the op before its first MAC enable. Then each of the 14 channels' first
 # switch of wl's scans, flow switch after the init's: from wl's write of the
 # channel to the SHM to its release of the forced HT clock, which ends the
-# PHY's part of every switch. GATE_TMP keeps the window's ops, the decoded
-# SROM and b43's traces.
+# PHY's part of every switch. Then every turn of the watchdog's PHY part.
+# GATE_TMP keeps the window's ops, the decoded SROM and b43's traces.
 set -u
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 . "$REPO/test/paths.sh"
@@ -89,3 +89,64 @@ sort -k3 -n "$T/switches" | while read sfirst slast ch; do
 		--board hp-2230 --bus --rmw $B | sed -n 's/^raw *: //p' |
 		cut -d' ' -f1-3)"
 done
+
+# The PHY's part of wl's 1 s watchdog, every turn of the capture: from its
+# read of the microcode's count (with the MAC suspended) to the last sense
+# value (0x47a), flow watchdog, with the state wl holds before the turn: the
+# frame count of the control's last turn-on, sense or move of its start
+# index; the count's previous turn, none before the first; the RX gain's
+# step, from 0xa57's high byte; the turns since its last write. Each turn's
+# ops go to a file of their own, and its PHY and radio operations are
+# compared value for value.
+mkdir -p "$T/wd"
+python3 - "$ops" "$T/wd" > "$T/watchdogs" <<'PY'
+import re, sys
+op = re.compile(r'#(\d+)\s+cpu\d+ (\S+) (?:addr|off)=0x([0-9a-f]+)(?: val=0x([0-9a-f]+))?')
+lines, ops = [], []
+for line in open(sys.argv[1]):
+    m = op.search(line)
+    if m and not (m[2] == 'REG.RD' and m[3] == '0160'):
+        lines.append(line)
+        ops.append((int(m[1]), m[2], int(m[3], 16), int(m[4] or '0', 16)))
+phy = [i for i, o in enumerate(ops) if o[1][:4] in ('PHY.', 'RAD.')]
+prev_phy = {}
+for a, b in zip(phy, phy[1:]):
+    for k in range(a + 1, b + 1):
+        prev_phy[k] = ops[a]
+cnt, ref, quiet, first, steps = 0, -1, 0, True, [(0, 0)]
+for i, (n, cls, a, v) in enumerate(ops):
+    p = prev_phy.get(i)
+    if (cls, a) == ('OBJ.RD', 0xe0) and p and p[1:3] in \
+            (('PHY.WR', 0x4e5), ('PHY.WR', 0x46e)):
+        cnt = v
+    if (cls, a) == ('PHY.WR', 0xa57) and p and p[1:3] == ('PHY.RD', 0xa57):
+        steps.append((i, (v >> 8) - 0x63))
+    if (cls, a) != ('PHY.RD', 0x476) or not p or p[2] != 0x4a4:
+        continue
+    j = next(k for k in range(i, len(ops)) if ops[k][1:3] == ('PHY.RD', 0x47a))
+    s = next(k for k in range(i, 0, -1) if ops[k][1:3] == ('OBJ.RD', 0x10c))
+    open('%s/%d.ops' % (sys.argv[2], ops[s][0]), 'w').writelines(lines[s:j + 1])
+    adj = [d for k, d in steps if k < s][-1]
+    print(ops[s][0], ops[j][0], cnt, ref, adj, quiet)
+    wrote = any(o[1:3] == ('PHY.WR', 0x472) for o in ops[s:j])
+    quiet = 0 if wrote or first else quiet + 1
+    first, ref = False, ops[s][3]
+    if any(o[1:3] == ('PHY.WR', 0x4a4) for o in ops[s:j]):
+        cnt = next(o[3] for o in ops[s:j] if o[1:3] == ('OBJ.RD', 0xe0))
+PY
+pass=0 all=0
+while read first last cnt ref adj quiet; do
+	all=$((all + 1))
+	LCN_TSSI_TX_CNT=$cnt LCN_RXGAIN_CNT=$ref LCN_RXGAIN_ADJ=$adj \
+	LCN_RXGAIN_QUIET=$quiet ./lcn40-trace watchdog "$T/wd/$first.ops" \
+		"$first" "$last" -o "$T/wd.trace" 2>/dev/null || exit 1
+	grep -E ' (PHY|RAD)\.' "$T/wd.trace" | cut -d' ' -f2- > "$T/wd.b43"
+	grep -E ' (PHY|RAD)\.' "$T/wd/$first.ops" |
+		sed 's/.* cpu[0-9]* //' > "$T/wd.wl"
+	if cmp -s "$T/wd.b43" "$T/wd.wl"; then
+		pass=$((pass + 1))
+	else
+		echo "watchdog turn $first differs" >&2
+	fi
+done < "$T/watchdogs"
+printf '\nwatchdog turns identical: %d/%d\n' "$pass" "$all"

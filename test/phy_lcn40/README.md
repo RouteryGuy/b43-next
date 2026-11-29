@@ -8,7 +8,7 @@ rev 0) on that bus. The capture is the HP 2230's under
 
 ```sh
 make K=... KG=...        # the kernel headers, see ../integration/README.md
-./gates.sh --min-block 8 --gap-tol 2   # PHY init to wl's first MAC enable
+./gates.sh --min-block 8 --gap-tol 2   # the init, the switches, the watchdog
 ./lcn40-trace full OPS FIRST LAST [-v | -o TRACE]
 ```
 
@@ -75,11 +75,32 @@ the TX power check, which b43 makes in `channel_calibrate`. Around it wl
 forces the HT clock before it writes the channel and releases it before the
 MAC's enable, which `../integration/hp2230.sh` scores.
 
-Of the capture's 312 switches after the init, all those before its first
-periodic calibration (#452224) are at 100% or 99.80%: in the latter wl's
-watchdog has moved the hardware control's start index (0x473 into 0x4a4)
-and the RX gain it keeps in 0xa57's high byte, which b43 does not do yet.
-After that calibration wl writes back its new results.
+Of the capture's 312 switches after the init, the 154 before its first
+periodic calibration (#452224), flow `switch` with the start index and the
+RX gain's step the watchdog left (`LCN_TSSI_IDX`, `LCN_RXGAIN_ADJ`): 146 at
+100%, 8 at 99.80%, where wl writes 0xa53 and 0xa52 with bits b43 leaves
+(0x31fb or 0x31fd, 0x1f78 or 0x1fb8, by the channel). After that
+calibration wl writes back its new results.
+
+## The watchdog
+
+The PHY's part of wl's 1 s watchdog, which it skips while scanning, every
+one of the capture's 142 turns: 142/142 PHY and radio ops value for value,
+flow `watchdog` from the turn's read of the microcode's count at SHM 0x10c
+to its last sense value, with the state wl holds before it
+(`LCN_TSSI_TX_CNT`, `LCN_RXGAIN_CNT`, `LCN_RXGAIN_ADJ`, `LCN_RXGAIN_QUIET`).
+
+With the MAC suspended, the count: a growth of more than a threshold since
+the last turn lowers the RX gain by a step of 3, down to -18, and writes it
+even at -18; 20 turns without raise it by one. 0x472's low byte follows the
+step and 0x432's goes against it, from their values, down to 0x36 and up to
+0xb8; 0xa57's two bytes are 0x61 and 0x63 plus the step, the high one also
+at every switch's RX setup; a tune pulse closes the write. The threshold is
+fitted: a growth of 20 does not move the gain, one of 34 does. The bounds
+the other way, the HP 2230's values before any step, the capture does not
+reach. Then, with more than a frame sent since the control's turn-on, the
+last sense or the last move, the control's start index to the index it
+reached, as the LCN-PHY's; then the four sense values.
 
 Radio 0x40 after the first pass of the RC calibration (0xc to 0x3) and 0x53c
 and 0x53d after the filters (0x0b8e and 0x1da6, LPF values) are written as
@@ -105,8 +126,11 @@ wl's do only once b43 counts its flush as wl does.
 `LCN_NVRAM` (the board's nvram: its board flags, 2.4 GHz RSSI, PA and
 per-rate power parameters), `LCN_CHANNEL` (flow `switch`'s channel, 1-14,
 default 1), `LCN_PRIME=FLOW:FIRST:LAST` (a flow on its own window first, whose
-ops are dropped: `full` on the init's for `switch`), `LCN_DEBUG=1` (each read
-past the window on stderr).
+ops are dropped: `full` on the init's for `switch`), `LCN_TSSI_IDX` and
+`LCN_RXGAIN_ADJ` (the control's start index and the RX gain's step, for
+`switch` and `watchdog`), `LCN_TSSI_TX_CNT`, `LCN_RXGAIN_CNT` (-1 before the
+first turn) and `LCN_RXGAIN_QUIET` (flow `watchdog`'s frame count, count and
+quiet turns), `LCN_DEBUG=1` (each read past the window on stderr).
 
 ## Waits
 

@@ -166,11 +166,30 @@ int lcn_run_flow(const char *name)
 		b43_phy_txpower_check(dev, B43_TXPWR_IGNORE_TIME |
 				      B43_TXPWR_IGNORE_TSSI);
 	} else if (!strcmp(name, "switch")) {
-		/* b43_op_config()'s switch to LCN_CHANNEL, the MAC suspended */
+		/*
+		 * b43_op_config()'s switch to LCN_CHANNEL, the MAC suspended,
+		 * from what the watchdog left: the control's start index and
+		 * the RX gain's step
+		 */
+		struct b43_phy_lcn40 *lcn40 = dev->phy.lcn40;
+
+		lcn40->tssi_idx = lcn_env("LCN_TSSI_IDX", lcn40->tssi_idx);
+		lcn40->rxgain_adj = lcn_env("LCN_RXGAIN_ADJ", lcn40->rxgain_adj);
 		set_channel(lcn_env("LCN_CHANNEL", 1));
 		b43_switch_channel(dev, chan.hw_value);
 		if (dev->phy.ops->channel_calibrate)
 			dev->phy.ops->channel_calibrate(dev, false);
+	} else if (!strcmp(name, "watchdog")) {
+		/* A turn of the periodic work, with the state wl holds before it */
+		struct b43_phy_lcn40 *lcn40 = dev->phy.lcn40;
+		long cnt = lcn_env("LCN_RXGAIN_CNT", -1);
+
+		lcn40->tssi_tx_cnt = lcn_env("LCN_TSSI_TX_CNT", 0);
+		lcn40->rxgain_adj = lcn_env("LCN_RXGAIN_ADJ", 0);
+		lcn40->rxgain_quiet = lcn_env("LCN_RXGAIN_QUIET", 0);
+		lcn40->rxgain_cnt_valid = cnt >= 0;
+		lcn40->rxgain_cnt = cnt;
+		dev->phy.ops->pwork_1sec(dev);
 	} else
 		return -1;
 	return 0;
