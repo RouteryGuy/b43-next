@@ -23,6 +23,7 @@ extern const u32 b43_lcntab_0x18[160];
 extern const u16 b43_lcntab_sfo_cfg[14][2];
 extern const u16 b43_lcntab_iqcal_loft_ladder[20];
 extern const u16 b43_lcntab_iqcal_ir_ladder[20];
+extern const u32 b43_lcntab_papd_samples[8];
 
 u32 b43_lcntab_read(struct b43_wldev *dev, u32 offset);
 void b43_lcntab_read_bulk(struct b43_wldev *dev, u32 offset,

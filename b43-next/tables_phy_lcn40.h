@@ -5,6 +5,7 @@
 struct b43_wldev;
 
 void b43_phy_lcn40_tables_init(struct b43_wldev *dev);
+void b43_lcn40tab_load_sw_ctl(struct b43_wldev *dev);
 u16 b43_lcn40tab_txpwr_lock(struct b43_wldev *dev);
 void b43_lcn40tab_txpwr_unlock(struct b43_wldev *dev, u16 save);
 

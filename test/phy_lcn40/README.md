@@ -39,7 +39,7 @@ On 2026-11-27, `--min-block 8 --gap-tol 2`:
 
 | capture | raw | PHY+radio |
 |---|---|---|
-| attach | 8220/33733 = 24.37% | 9969/29903 = 33.34% |
+| attach | 26510/35143 = 75.43% | 29187/29903 = 97.61% |
 
 b43 follows wl through the radio's switch on, the static tables, the TX gain
 table, the switch control table, the power offsets, the PAPD table's clear,
@@ -50,9 +50,10 @@ hardware power control on (#3395-#9219), then the channel switch: the 2065's
 tune, the TX filters, the channel's tweaks and the temperature sense
 (#9220-#9691), which b43 makes inside the init as wl does, then the periodic
 calibration: deaf, the PLL's update, another sense, the TX I/Q-LO calibration
-with its coefficients into the TX power table, another idle TSSI estimate
-(#9692-#14507). What wl does next starts with the radio's 0x21 and 0x22
-(#14508).
+with its coefficients into the TX power table, another idle TSSI estimate,
+and the PAPD calibration's search of the TX index, twelve calibrations with
+their RX gain search, back to the hardware control (#9692-#36238). What wl
+does next, to its first MAC enable, starts with 0x420 (#36252).
 
 Each channel's first switch of wl's scans, flow `switch`, from wl's write of
 the channel to the SHM to its read of the frame count that ends every switch:
@@ -65,15 +66,18 @@ Of that stretch b43 leaves out wl's write of 0x40 after the first pass of the
 RC calibration (0xc to 0x3) and its writes of 0x53c and 0x53d (0x0b8e and
 0x1da6) after the filters, whether constants or from the calibration not
 being known. Which of the two codes goes in which field of 0x933-0x937 is
-fitted on this board's one calibration, where they are 7 and 8. Around the
-idle TSSI estimate's dummy frame wl holds the Bluetooth coexistence
-(0x6b4-0x6b8, 0x6f0), which b43 does not do: those are core ops, in the raw
-line only. wl's reads and read-modify-writes whose use is not known are kept:
-the read-modify-writes that change no bit on this board go through
-`b43_phy_lcn40_rewrite()` and `b43_radio_2065_rewrite()`, those that do
-change bits mask the bits they change. The raw line also counts the PHY_VER
-reads of the posted writes' flush and wl's reads of MACCTL among the radio's
-writes, which fall where wl's do only once b43 counts its flush as wl does.
+fitted on this board's one calibration, where they are 7 and 8; so are the
+PAPD's power window and its last entry's minimum, to values inside the bounds
+the capture puts them in, and its search starting at half the hardware
+control's index. Around the idle TSSI estimate's dummy frame and each PAPD
+round wl holds the Bluetooth coexistence (0x6b4-0x6b8, 0x6f0), which b43 does
+not do: those are core ops, in the raw line only. wl's reads and
+read-modify-writes whose use is not known are kept: the read-modify-writes
+that change no bit on this board go through `b43_phy_lcn40_rewrite()` and
+`b43_radio_2065_rewrite()`, those that do change bits mask the bits they
+change. The raw line also counts the PHY_VER reads of the posted writes'
+flush and wl's reads of MACCTL among the radio's writes, which fall where
+wl's do only once b43 counts its flush as wl does.
 
 ## Environment
 

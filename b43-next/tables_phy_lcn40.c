@@ -353,6 +353,11 @@ static void b43_lcn40tab_load_rfpower(struct b43_wldev *dev)
 	b43_lcn40tab_txpwr_write(dev, 0x240, 1, tab);
 }
 
+void b43_lcn40tab_load_sw_ctl(struct b43_wldev *dev)
+{
+	lcn40tab_upload(dev, B43_LCNTAB16(0x0f, 0), b43_lcn40tab_sw_ctl);
+}
+
 void b43_phy_lcn40_tables_init(struct b43_wldev *dev)
 {
 	lcn40tab_upload(dev, B43_LCNTAB16(0x02, 0), b43_lcn40tab_0x02);
@@ -375,7 +380,7 @@ void b43_phy_lcn40_tables_init(struct b43_wldev *dev)
 
 	b43_lcn40tab_load_tx_gain(dev);
 	b43_phy_lcn40_rewrite(dev, 0x4e2);
-	lcn40tab_upload(dev, B43_LCNTAB16(0x0f, 0), b43_lcn40tab_sw_ctl);
+	b43_lcn40tab_load_sw_ctl(dev);
 	b43_lcn40tab_load_rfpower(dev);
 	/* The PAPD compensation table cleared */
 	b43_lcntab_fill(dev, B43_LCNTAB32(0x18, 0), 256, 0x80000);

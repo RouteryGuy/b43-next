@@ -143,6 +143,11 @@ const u16 b43_lcntab_iqcal_ir_ladder[20] = {
 	0x4006, 0x4007, 0x5b07, 0x8007,
 };
 
+/* The samples the PAPD engine plays, table 21 */
+const u32 b43_lcntab_papd_samples[8] = {
+	0x7fc00, 0x5a569, 0x001ff, 0xa5d69, 0x80400, 0xa5e97, 0x00201, 0x5a697,
+};
+
 /**************************************************
  * R/W ops.
  **************************************************/

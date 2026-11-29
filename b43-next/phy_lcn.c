@@ -1879,10 +1879,6 @@ static const struct { u16 reg, val; } b43_phy_lcn_papd_setup[] = {
 	{ 0x640, 0x337b }, { 0x677, 0x0000 },
 };
 
-static const u32 b43_phy_lcn_papd_samples[] = {
-	0x7fc00, 0x5a569, 0x001ff, 0xa5d69, 0x80400, 0xa5e97, 0x00201, 0x5a697,
-};
-
 #define B43_LCN_PAPD_ENTRIES		64
 /* Set in a write of table 24, read back without it */
 #define B43_LCN_PAPD_WRITE		0x80000
@@ -1902,8 +1898,8 @@ static bool b43_phy_lcn_papd_run(struct b43_wldev *dev)
 		b43_phy_write(dev, b43_phy_lcn_papd_setup[i].reg,
 			      b43_phy_lcn_papd_setup[i].val);
 	b43_lcntab_write_bulk(dev, B43_LCNTAB32(21, 0),
-			      ARRAY_SIZE(b43_phy_lcn_papd_samples),
-			      b43_phy_lcn_papd_samples);
+			      ARRAY_SIZE(b43_lcntab_papd_samples),
+			      b43_lcntab_papd_samples);
 	b43_phy_write(dev, 0x67b, 0x578);
 	b43_phy_write(dev, 0x67c, 0x4100);
 	b43_phy_write(dev, 0x67d, 0);
