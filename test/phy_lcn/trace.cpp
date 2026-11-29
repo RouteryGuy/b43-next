@@ -10,6 +10,8 @@
  *   lcn-trace FLOW OPS FIRST LAST -o TRACE
  *
  * OPS is mmio2ops.py output, FIRST and LAST the #numbers of the window.
+ * LCN_PRIME=FLOW:FIRST:LAST runs that flow on its own window first and
+ * discards its ops, so that the flow starts from the driver's state after it.
  * With -o the flow's ops go to TRACE, for ../unit/cmp_skip.py --bus, and
  * the reads it took from the window are summed up on stderr.
  */
@@ -444,6 +446,31 @@ static int load(const char *path, long first, long last)
 	return 0;
 }
 
+/* LCN_PRIME's run: what it leaves is the driver's state and the cells */
+static int prime(const char *path)
+{
+	const char *spec = getenv("LCN_PRIME");
+	char flow[32];
+	long first, last;
+
+	if (!spec)
+		return 0;
+	if (sscanf(spec, "%31[^:]:%ld:%ld", flow, &first, &last) != 3) {
+		fprintf(stderr, "LCN_PRIME: FLOW:FIRST:LAST\n");
+		return -1;
+	}
+	if (load(path, first, last))
+		return -1;
+	if (lcn_run_flow(flow)) {
+		fprintf(stderr, "unknown flow %s\n", flow);
+		return -1;
+	}
+	queues.clear();
+	memset(core_calls, 0, sizeof(core_calls));
+	nref = nout = nlog = exhausted = ncore = 0;
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
 	int i, verbose = argc > 5 && !strcmp(argv[5], "-v");
@@ -456,6 +483,8 @@ int main(int argc, char **argv)
 		return 2;
 	}
 	nvram_path = getenv("LCN_NVRAM");
+	if (prime(argv[2]))
+		return 2;
 	if (load(argv[2], atol(argv[3]), atol(argv[4])))
 		return 2;
 	if (lcn_run_flow(argv[1])) {
