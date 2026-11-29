@@ -581,14 +581,6 @@ struct b43_radio_2065_rccal {
 static bool b43_radio_2065_rccal(struct b43_wldev *dev,
 				 struct b43_radio_2065_rccal *res)
 {
-	static const struct {
-		u8 mode, nloop;
-		bool code, stat;
-	} passes[] = {
-		{ 0, 0x63, true, false },
-		{ 1, 0x63, true, true },
-		{ 2, 0x30, false, true },
-	};
 	bool ok = true;
 	int i;
 
@@ -605,17 +597,19 @@ static bool b43_radio_2065_rccal(struct b43_wldev *dev,
 	b43_radio_set(dev, 0x07b, 0x4000);
 	b43_radio_maskset(dev, R2065_RCCAL_SEED, 0, 0xc6);
 
-	for (i = 0; i < ARRAY_SIZE(passes); i++) {
+	for (i = 0; i < ARRAY_SIZE(r2065_rccal_passes); i++) {
+		const struct r2065_rccal_pass *p = &r2065_rccal_passes[i];
+
 		b43_radio_2065_mod(dev, R2065_RCCAL_CFG,
 				   R2065_RCCAL_CFG_MODE | R2065_RCCAL_CFG_START,
-				   passes[i].mode << R2065_RCCAL_CFG_MODE_SHIFT |
+				   p->mode << R2065_RCCAL_CFG_MODE_SHIFT |
 				   R2065_RCCAL_CFG_START);
 		/* The first pass's seed is the one written above */
 		if (i)
 			b43_radio_maskset(dev, R2065_RCCAL_SEED, 0, 0xc6);
 		b43_radio_2065_mod(dev, R2065_RCCAL_KICK,
 				   R2065_RCCAL_KICK_NLOOP | R2065_RCCAL_KICK_GO,
-				   passes[i].nloop << R2065_RCCAL_KICK_NLOOP_SHIFT |
+				   p->nloop << R2065_RCCAL_KICK_NLOOP_SHIFT |
 				   R2065_RCCAL_KICK_GO);
 
 		if (!b43_radio_wait_value(dev, R2065_RCCAL_STAT,
@@ -626,13 +620,13 @@ static bool b43_radio_2065_rccal(struct b43_wldev *dev,
 			ok = false;
 		}
 		b43_radio_read(dev, R2065_RCCAL_STAT);
-		if (passes[i].code)
+		if (p->code)
 			res->code[i] = b43_radio_read(dev, R2065_RCCAL_CODE);
 		if (!i) {
 			b43_radio_maskset(dev, 0x040, 0, 0x3);
 			b43_radio_read(dev, R2065_RCCAL_CODE);
 		}
-		if (passes[i].stat)
+		if (p->stat)
 			res->stat[i] = b43_radio_read(dev, R2065_RCCAL_STAT);
 
 		b43_radio_mask(dev, R2065_RCCAL_KICK, ~R2065_RCCAL_KICK_GO);
@@ -666,24 +660,9 @@ static void b43_phy_lcn40_set_rc_filters(struct b43_wldev *dev,
 
 static void b43_radio_2065_init(struct b43_wldev *dev)
 {
-	static const struct { u16 reg; u16 val; } regs[] = {
-		{ 0x007, 0x0310 }, { 0x026, 0x5000 }, { 0x028, 0x0f77 }, { 0x039, 0x000c },
-		{ 0x04f, 0x3000 }, { 0x050, 0x0303 }, { 0x051, 0x36e2 }, { 0x053, 0x6000 },
-		{ 0x054, 0x0003 }, { 0x05a, 0x03af }, { 0x060, 0x003c }, { 0x061, 0x0001 },
-		{ 0x062, 0x1d1d }, { 0x063, 0x1c77 }, { 0x069, 0x0f1c }, { 0x06b, 0x0077 },
-		{ 0x06c, 0x7474 }, { 0x072, 0xff27 }, { 0x073, 0x2e00 }, { 0x074, 0xf300 },
-		{ 0x075, 0x1f17 }, { 0x076, 0x2020 }, { 0x077, 0x7474 }, { 0x078, 0x4900 },
-		{ 0x079, 0x0010 }, { 0x084, 0x6666 }, { 0x085, 0x00b7 }, { 0x087, 0x3105 },
-		{ 0x088, 0x002a }, { 0x089, 0x1515 }, { 0x08a, 0x1515 }, { 0x08b, 0x000e },
-		{ 0x08c, 0x0e1f }, { 0x08d, 0x0580 }, { 0x093, 0x7271 }, { 0x096, 0x0709 },
-		{ 0x099, 0x0000 }, { 0x09a, 0x016e }, { 0x09b, 0x4ccd }, { 0x09d, 0x00c0 },
-		{ 0x09e, 0x5540 }, { 0x0c9, 0x8000 }, { 0x0d3, 0x00cc },
-	};
 	struct b43_radio_2065_rccal rccal;
-	int i;
 
-	for (i = 0; i < ARRAY_SIZE(regs); i++)
-		b43_radio_write(dev, regs[i].reg, regs[i].val);
+	r2065_upload_inittabs(dev);
 
 	b43_radio_maskset(dev, 0x03f, ~0x6, 0x4);
 	b43_radio_set(dev, 0x00c, 0x1102);
@@ -707,39 +686,6 @@ static void b43_radio_2065_init(struct b43_wldev *dev)
 /**************************************************
  * Channel switch.
  **************************************************/
-
-/*
- * What the 2065's tune writes besides its dividers: the HP 2230's capture
- * tunes every channel, and no formula of the frequency is evident for these
- */
-struct b43_lcn40_chan_info {
-	u8 channel;
-	u8 r028;	/* 0x028 */
-	u8 r05a;	/* 0x05a bits 8-10 */
-	u8 r061;	/* 0x061 bits 0 and 2 */
-	u8 r06b[2];	/* 0x06b bits 0-2, before and after the VCO calibration */
-	u8 r088[2];	/* 0x088 bits 0-5, likewise */
-	u8 r087;	/* 0x087 bits 4-8, after the VCO calibration */
-	u16 p960, p963;	/* PHY 0x960 and 0x963 */
-	u16 p6f2;	/* PHY 0x6f2 bits 0-10 */
-};
-
-static const struct b43_lcn40_chan_info b43_lcn40_chan_info[] = {
-	{  1, 8, 4, 1, { 7, 3 }, { 0x3f, 0x28 }, 0x10, 0xe5e4, 0x00c9, 0x0a0 },
-	{  2, 8, 4, 1, { 7, 3 }, { 0x3f, 0x27 }, 0x0f, 0xe5ae, 0x0971, 0x780 },
-	{  3, 8, 4, 1, { 7, 3 }, { 0x0c, 0x27 }, 0x0f, 0xe578, 0x04bb, 0x3c0 },
-	{  4, 7, 4, 1, { 7, 3 }, { 0x0c, 0x27 }, 0x0f, 0xe543, 0x0329, 0x280 },
-	{  5, 7, 3, 1, { 7, 2 }, { 0x0c, 0x27 }, 0x0f, 0xe50d, 0x0013, 0x00f },
-	{  6, 7, 3, 1, { 7, 2 }, { 0x0c, 0x27 }, 0x0f, 0xe4d8, 0x0985, 0x780 },
-	{  7, 7, 3, 1, { 7, 2 }, { 0x0c, 0x27 }, 0x0f, 0xe4a4, 0x0197, 0x140 },
-	{  8, 7, 3, 1, { 7, 2 }, { 0x0c, 0x27 }, 0x0f, 0xe46f, 0x098f, 0x780 },
-	{  9, 7, 3, 1, { 7, 2 }, { 0x0c, 0x27 }, 0x0f, 0xe43a, 0x0265, 0x1e0 },
-	{ 10, 7, 3, 1, { 7, 2 }, { 0x0c, 0x27 }, 0x0f, 0xe406, 0x0333, 0x280 },
-	{ 11, 7, 3, 1, { 6, 2 }, { 0x0c, 0x27 }, 0x0f, 0xe3d2, 0x04cf, 0x3c0 },
-	{ 12, 7, 3, 1, { 6, 1 }, { 0x0c, 0x27 }, 0x0f, 0xe39e, 0x09a3, 0x780 },
-	{ 13, 6, 3, 0, { 6, 1 }, { 0x0c, 0x27 }, 0x0f, 0xe36b, 0x0067, 0x050 },
-	{ 14, 6, 3, 0, { 6, 1 }, { 0x0c, 0x27 }, 0x0f, 0xe2f0, 0x00cf, 0x0a0 },
-};
 
 /* wl's pulse of 0x44a around each tune, with 0xa00 and 0x440's bit 0 off */
 static void b43_phy_lcn40_tune_pulse(struct b43_wldev *dev)
@@ -783,7 +729,7 @@ static void b43_radio_2065_write_pll(struct b43_wldev *dev, u16 freq,
 
 /* The 2065's tune: the dividers rounded, the VCO calibration, then truncated */
 static void b43_radio_2065_tune(struct b43_wldev *dev, u16 freq,
-				const struct b43_lcn40_chan_info *ci)
+				const struct r2065_chantab_e *ci)
 {
 	b43_radio_2065_rewrite(dev, 0x07e);
 	b43_radio_2065_mod(dev, 0x095, 0x7, 0x5);
@@ -836,7 +782,7 @@ static void b43_radio_2065_tune(struct b43_wldev *dev, u16 freq,
 
 /* What wl sets after the tune, before the TX filters */
 static void b43_phy_lcn40_chan_setup(struct b43_wldev *dev,
-				     const struct b43_lcn40_chan_info *ci)
+				     const struct r2065_chantab_e *ci)
 {
 	b43_radio_write(dev, 0x083, 0x750);
 	b43_phy_write(dev, 0x960, ci->p960);
@@ -908,7 +854,7 @@ static void b43_phy_lcn40_load_tx_filter(struct b43_wldev *dev,
 
 /* The LCN-PHY's channel tweaks' place: 0x448 is 2 << 8 on every channel */
 static void b43_phy_lcn40_set_channel_tweaks(struct b43_wldev *dev, u16 freq,
-					     const struct b43_lcn40_chan_info *ci)
+					     const struct r2065_chantab_e *ci)
 {
 	b43_phy_maskset(dev, 0x448, ~0x300, 0x200);
 	b43_radio_2065_rewrite(dev, 0x0ce);
@@ -1072,13 +1018,14 @@ static void b43_phy_lcn40_temp_sense(struct b43_wldev *dev)
 static int b43_phy_lcn40_set_channel(struct b43_wldev *dev,
 				     struct ieee80211_channel *channel)
 {
-	const struct b43_lcn40_chan_info *ci;
+	const struct r2065_chantab_e *ci;
 	u16 freq = channel->center_freq;
-	int ch = channel->hw_value;
+	int ch;
 
-	if (ch < 1 || ch > ARRAY_SIZE(b43_lcn40_chan_info))
+	ci = r2065_get_chantab_e(dev, freq);
+	if (!ci)
 		return -EINVAL;
-	ci = &b43_lcn40_chan_info[ch - 1];
+	ch = ci->channel;
 
 	b43_phy_maskset(dev, 0x657, ~0x7ff, b43_lcntab_sfo_cfg[ch - 1][0]);
 	b43_phy_maskset(dev, 0x658, ~0x7ff, b43_lcntab_sfo_cfg[ch - 1][1]);
