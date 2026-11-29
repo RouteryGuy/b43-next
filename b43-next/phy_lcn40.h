@@ -4,6 +4,8 @@
 
 #include "phy_common.h"
 
+#define B43_LCN40_PAPD_ENTRIES	64
+
 struct b43_phy_lcn40 {
 	/* The TX power table's index the gains are at */
 	u8 tx_pwr_curr_idx;
@@ -19,7 +21,7 @@ struct b43_phy_lcn40 {
 	u16 loft[4];
 	bool tx_iqlo_done;
 	/* The PAPD calibration's table and registers, written back on a switch */
-	u32 papd_table[64];
+	u32 papd_table[B43_LCN40_PAPD_ENTRIES];
 	u16 papd_regs[7];
 	bool papd_done;
 	/* The hardware control's target and the rates' offsets from it, qdBm */
