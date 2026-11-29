@@ -16,6 +16,7 @@
 
 #include <ssb-next/ssbn.h>
 #include <ssb-next/ssbn_regs.h>
+#include <linux/bitfield.h>
 #include <linux/pci.h>
 #include <linux/io.h>
 
@@ -297,13 +298,10 @@ int ssbn_bus_scan(struct ssbn_bus *bus,
 		tmp = scan_read32(bus, 0, SSBN_CHIPCO_CHIPID);
 
 		bus->chip_id = (tmp & SSBN_CHIPCO_IDMASK);
-		bus->chip_rev = (tmp & SSBN_CHIPCO_REVMASK) >>
-				SSBN_CHIPCO_REVSHIFT;
-		bus->chip_package = (tmp & SSBN_CHIPCO_PACKMASK) >>
-				    SSBN_CHIPCO_PACKSHIFT;
+		bus->chip_rev = FIELD_GET(SSBN_CHIPCO_REVMASK, tmp);
+		bus->chip_package = FIELD_GET(SSBN_CHIPCO_PACKMASK, tmp);
 		if (rev >= 4) {
-			bus->nr_devices = (tmp & SSBN_CHIPCO_NRCORESMASK) >>
-					  SSBN_CHIPCO_NRCORESSHIFT;
+			bus->nr_devices = FIELD_GET(SSBN_CHIPCO_NRCORESMASK, tmp);
 		}
 		tmp = scan_read32(bus, 0, SSBN_CHIPCO_CAP);
 		bus->chipco.capabilities = tmp;
@@ -351,7 +349,7 @@ int ssbn_bus_scan(struct ssbn_bus *bus,
 		dev->id.coreid = (idhi & SSBN_IDHIGH_CC) >> SSBN_IDHIGH_CC_SHIFT;
 		dev->id.revision = (idhi & SSBN_IDHIGH_RCLO);
 		dev->id.revision |= (idhi & SSBN_IDHIGH_RCHI) >> SSBN_IDHIGH_RCHI_SHIFT;
-		dev->id.vendor = (idhi & SSBN_IDHIGH_VC) >> SSBN_IDHIGH_VC_SHIFT;
+		dev->id.vendor = FIELD_GET(SSBN_IDHIGH_VC, idhi);
 		dev->core_index = i;
 		dev->bus = bus;
 		dev->ops = bus->ops;

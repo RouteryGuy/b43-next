@@ -64,13 +64,9 @@ struct pci_dev;
 #define BCMN_CORE_PCI_MDIO_DATA			0x012c	/* Data to the mdio access */
 #define  BCMN_CORE_PCI_MDIODATA_MASK		0x0000ffff /* data 2 bytes */
 #define  BCMN_CORE_PCI_MDIODATA_TA		0x00020000 /* Turnaround */
-#define  BCMN_CORE_PCI_MDIODATA_REGADDR_SHF_OLD	18	/* Regaddr shift (rev < 10) */
 #define  BCMN_CORE_PCI_MDIODATA_REGADDR_MASK_OLD	0x003c0000 /* Regaddr Mask (rev < 10) */
-#define  BCMN_CORE_PCI_MDIODATA_DEVADDR_SHF_OLD	22	/* Physmedia devaddr shift (rev < 10) */
 #define  BCMN_CORE_PCI_MDIODATA_DEVADDR_MASK_OLD	0x0fc00000 /* Physmedia devaddr Mask (rev < 10) */
-#define  BCMN_CORE_PCI_MDIODATA_REGADDR_SHF	18	/* Regaddr shift */
 #define  BCMN_CORE_PCI_MDIODATA_REGADDR_MASK	0x007c0000 /* Regaddr Mask */
-#define  BCMN_CORE_PCI_MDIODATA_DEVADDR_SHF	23	/* Physmedia devaddr shift */
 #define  BCMN_CORE_PCI_MDIODATA_DEVADDR_MASK	0x0f800000 /* Physmedia devaddr Mask */
 #define  BCMN_CORE_PCI_MDIODATA_WRITE		0x10000000 /* write Transaction */
 #define  BCMN_CORE_PCI_MDIODATA_READ		0x20000000 /* Read Transaction */
@@ -90,7 +86,6 @@ struct pci_dev;
 #define BCMN_CORE_PCI_SPROM(wordoffset)		(0x0800 + ((wordoffset) * 2)) /* SPROM shadow area (72 bytes) */
 #define  BCMN_CORE_PCI_SPROM_PI_OFFSET		0	/* first word */
 #define   BCMN_CORE_PCI_SPROM_PI_MASK		0xf000	/* bit 15:12 */
-#define   BCMN_CORE_PCI_SPROM_PI_SHIFT		12	/* bit 15:12 */
 #define  BCMN_CORE_PCI_SPROM_MISC_CONFIG	5	/* word 5 */
 #define   BCMN_CORE_PCI_SPROM_L23READY_EXIT_NOPERST	0x8000	/* bit 15 */
 #define   BCMN_CORE_PCI_SPROM_CLKREQ_OFFSET_REV5	20	/* word 20 for srom rev <= 5 */

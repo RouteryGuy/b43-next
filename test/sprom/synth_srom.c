@@ -227,7 +227,7 @@ int synth_srom_from_nvram(const struct nvram *nv, u16 *srom, size_t words)
 		(void)nv_u8(nv, "aa2g", &aa2g);
 		(void)nv_u8(nv, "aa5g", &aa5g);
 		write_u16_at_byte(srom, SSBN_SPROM11_ANTAVAIL,
-				  ((u16)aa5g << SSBN_SPROM8_ANTAVAIL_A_SHIFT) |
+				  FIELD_PREP(SSBN_SPROM8_ANTAVAIL_A, aa5g) |
 				  (aa2g & SSBN_SPROM8_ANTAVAIL_BG));
 	}
 
@@ -238,8 +238,8 @@ int synth_srom_from_nvram(const struct nvram *nv, u16 *srom, size_t words)
 		(void)nv_u8(nv, "rxchain",   &rx);
 		(void)nv_u8(nv, "antswitch", &sw);
 		write_u16_at_byte(srom, SSBN_SPROM11_TXRXC,
-				  ((u16)sw << SSBN_SPROM8_TXRXC_SWITCH_SHIFT) |
-				  ((rx & 0x0f) << SSBN_SPROM8_TXRXC_RXCHAIN_SHIFT) |
+				  FIELD_PREP(SSBN_SPROM8_TXRXC_SWITCH, sw) |
+				  FIELD_PREP(SSBN_SPROM8_TXRXC_RXCHAIN, rx) |
 				  (tx & 0x0f));
 	}
 
