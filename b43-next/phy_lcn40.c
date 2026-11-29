@@ -22,13 +22,28 @@
  */
 static int b43_phy_lcn40_op_allocate(struct b43_wldev *dev)
 {
-	u8 rev = dev->dev->bus_sprom->revision;
+	/*
+	 * The antenna switch table b43 writes is wl's for the HP 2230, whose
+	 * swctrlmap_2g this is; wl builds it from that map, by a rule one
+	 * board does not show
+	 */
+	static const u32 hp2230_swctrlmap_2g[] = {
+		0x04000400, 0x080c0c08, 0x00040400, 0, 0x2ff,
+	};
+	const struct ssbn_sprom *sprom = dev->dev->bus_sprom;
+	u8 rev = sprom->revision;
 
 	if (rev != 9 && rev != 10) {
 		b43err(dev->wl, "LCN40-PHY: SPROM revision %u, not 9 or 10: "
 		       "not starting without the board's values\n", rev);
 		return -ENODEV;
 	}
+	BUILD_BUG_ON(sizeof(hp2230_swctrlmap_2g) !=
+		     sizeof(sprom->swctrlmap_2g));
+	if (memcmp(sprom->swctrlmap_2g, hp2230_swctrlmap_2g,
+		   sizeof(hp2230_swctrlmap_2g)))
+		b43warn(dev->wl, "LCN40-PHY: swctrlmap_2g is not the HP 2230's, "
+			"whose antenna switch table b43 writes\n");
 	dev->phy.lcn40 = kzalloc_obj(*dev->phy.lcn40);
 	return dev->phy.lcn40 ? 0 : -ENOMEM;
 }
