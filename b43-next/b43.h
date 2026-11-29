@@ -307,6 +307,7 @@ enum {
 #define B43_SHM_SH_JSSI0		0x0088	/* Measure JSSI 0 */
 #define B43_SHM_SH_JSSI1		0x008A	/* Measure JSSI 1 */
 #define B43_SHM_SH_JSSIAUX		0x008C	/* Measure JSSI AUX */
+#define B43_SHM_SH_LCNPHYREGS_PTR	0x008E	/* SSLPN/LCN/LCN40 PHY block, in words (M_SSLPNPHYREGS_PTR) */
 #define B43_SHM_SH_NOISEPWR		0x0308	/* N-PHY noise power per core */
 /* SHM_SHARED microcode statistics */
 #define B43_SHM_SH_TXALLFRM		0x00E0	/* Frames transmitted */

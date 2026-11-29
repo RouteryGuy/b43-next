@@ -1922,8 +1922,43 @@ static void b43_phy_lcn40_pulse_440(struct b43_wldev *dev)
 }
 
 /*
+ * ChipCommon 0x144 of the BCM43142, as the stock driver changes it with the
+ * radio: with bit 30 of 0x140 clear, each register read back
+ */
+static void b43_phy_lcn40_cc_0x144_set(struct b43_wldev *dev, u32 set)
+{
+	struct bcmn_drv_cc *cc = &dev->dev->bdev->bus->drv_cc;
+
+	bcmn_cc_mask32(cc, 0x140, ~0x40000000);
+	bcmn_cc_read32(cc, 0x140);
+	bcmn_cc_set32(cc, 0x144, set);
+	bcmn_cc_read32(cc, 0x144);
+	bcmn_cc_set32(cc, 0x140, 0x40000000);
+	bcmn_cc_read32(cc, 0x140);
+}
+
+/*
+ * The microcode's block for the PHY, at the word B43_SHM_SH_LCNPHYREGS_PTR
+ * holds, by Broadcom's names in d11.h (M_SSLPNPHY_*). The words wl writes of
+ * the TX power block past its first have no name there.
+ */
+#define B43_LCN40_SHM_TXPWR_BLK		40
+
+static void b43_phy_lcn40_shm_blk_write(struct b43_wldev *dev, u16 base,
+					u16 word, u16 value)
+{
+	b43_shm_write16(dev, B43_SHM_SHARED, (base + word) * 2, value);
+}
+
+static u16 b43_phy_lcn40_shm_blk(struct b43_wldev *dev)
+{
+	return b43_shm_read16(dev, B43_SHM_SHARED, B43_SHM_SH_LCNPHYREGS_PTR);
+}
+
+/*
  * What wl sets after its calibrations and after every channel switch: the
- * RX gains, a tune pulse and a sense, then 0x440's pulses with 0x4e6's bit 0
+ * RX gains, a tune pulse and a sense, then 0x440's pulses with 0x4e6's bit 0,
+ * and word 18 of the microcode's TX power block
  */
 static void b43_phy_lcn40_rx_setup(struct b43_wldev *dev)
 {
@@ -1936,19 +1971,35 @@ static void b43_phy_lcn40_rx_setup(struct b43_wldev *dev)
 	b43_phy_lcn40_pulse_440(dev);
 	b43_phy_mask(dev, 0x4e6, ~0x1);
 	b43_phy_lcn40_rewrite(dev, 0x4e5);
+	b43_phy_lcn40_shm_blk_write(dev, b43_phy_lcn40_shm_blk(dev),
+				    B43_LCN40_SHM_TXPWR_BLK + 18, 1);
 }
 
 /*
- * The init's end: then 0x440's pulses after 0x44a's 5, and 0x44c's bit 2.
- * Between the two pulses wl holds the Bluetooth coexistence, which is not
- * done here.
+ * The init's end: then ChipCommon 0x144 rewritten twice, 0x440's pulses after
+ * 0x44a's 5, words of the microcode's TX power block, its antenna diversity
+ * help and 0x44c's bit 2. Between the two pulses wl holds the Bluetooth
+ * coexistence, which is not done here.
  */
 static void b43_phy_lcn40_init_end(struct b43_wldev *dev)
 {
+	u16 blk;
+
 	b43_phy_lcn40_rx_setup(dev);
+	b43_phy_lcn40_cc_0x144_set(dev, 0);
+	b43_phy_lcn40_cc_0x144_set(dev, 0);
 	b43_phy_write(dev, 0x44a, 0x5);
 	b43_phy_write(dev, 0x44a, 0);
 	b43_phy_lcn40_pulse_440(dev);
+
+	blk = b43_phy_lcn40_shm_blk(dev);
+	b43_phy_lcn40_shm_blk_write(dev, blk, B43_LCN40_SHM_TXPWR_BLK + 7, 0);
+	b43_phy_lcn40_shm_blk_write(dev, blk, B43_LCN40_SHM_TXPWR_BLK + 17, 0x40);
+	b43_phy_lcn40_shm_blk_write(dev, blk, B43_LCN40_SHM_TXPWR_BLK + 16, 6);
+	b43_phy_lcn40_shm_blk_write(dev, blk, B43_LCN40_SHM_TXPWR_BLK + 18, 1);
+	b43_phy_lcn40_shm_blk_write(dev, blk, B43_LCN40_SHM_TXPWR_BLK + 20, 0);
+	b43_hf_write(dev, b43_hf_read(dev) | B43_HF_ANTDIVHELP);
+
 	b43_phy_set(dev, 0x44c, 0x4);
 }
 
@@ -2004,22 +2055,6 @@ static void b43_phy_lcn40_op_radio_write(struct b43_wldev *dev, u16 reg,
 {
 	b43_write16f(dev, B43_MMIO_RADIO24_CONTROL, reg);
 	b43_write16(dev, B43_MMIO_RADIO24_DATA, value);
-}
-
-/*
- * ChipCommon 0x144 of the BCM43142, as the stock driver changes it with the
- * radio: with bit 30 of 0x140 clear, each register read back
- */
-static void b43_phy_lcn40_cc_0x144_set(struct b43_wldev *dev, u32 set)
-{
-	struct bcmn_drv_cc *cc = &dev->dev->bdev->bus->drv_cc;
-
-	bcmn_cc_mask32(cc, 0x140, ~0x40000000);
-	bcmn_cc_read32(cc, 0x140);
-	bcmn_cc_set32(cc, 0x144, set);
-	bcmn_cc_read32(cc, 0x144);
-	bcmn_cc_set32(cc, 0x140, 0x40000000);
-	bcmn_cc_read32(cc, 0x140);
 }
 
 /* Only the radio's switch on: in the capture the switch off changes no bit */
