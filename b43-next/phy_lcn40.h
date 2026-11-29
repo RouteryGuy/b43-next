@@ -18,6 +18,13 @@ struct b43_phy_lcn40 {
 	u16 txdidq;
 	u16 loft[4];
 	bool tx_iqlo_done;
+	/* The PAPD calibration's table and registers, written back on a switch */
+	u32 papd_table[64];
+	u16 papd_regs[7];
+	bool papd_done;
+	/* The hardware control's target and the rates' offsets from it, qdBm */
+	u8 tx_pwr_target;
+	s8 tx_pwr_offset[20];
 };
 
 #define B43_LCN40_SENSE(i)	(0x476 + (i) + ((i) >= 2))

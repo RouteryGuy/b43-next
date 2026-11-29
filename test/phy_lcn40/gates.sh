@@ -9,8 +9,10 @@
 #
 # The window runs from wl's first PHY operation after its ucode upload to
 # the op before its first MAC enable. Then each of the 14 channels' first
-# switch of wl's scans, flow switch. GATE_TMP keeps the window's ops, the
-# decoded SROM and b43's traces.
+# switch of wl's scans, flow switch after the init's: from wl's write of the
+# channel to the SHM to its release of the forced HT clock, which ends the
+# PHY's part of every switch. GATE_TMP keeps the window's ops, the decoded
+# SROM and b43's traces.
 set -u
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 . "$REPO/test/paths.sh"
@@ -30,8 +32,10 @@ T=${GATE_TMP:-$(mktemp -d)}
 mkdir -p "$T"
 [ -n "${GATE_TMP:-}" ] || trap 'rm -rf "$T"' EXIT
 
-make -s -C ../sprom decode_r8 || exit 2
-../sprom/decode_r8 "$BOARD/srom.txt" > "$T/nvram.txt" || exit 2
+make -s -C ../sprom decode_r8 decode_r9 decode_r10 || exit 2
+for d in decode_r8 decode_r9 decode_r10; do
+	../sprom/$d "$BOARD/srom.txt" || exit 2
+done > "$T/nvram.txt"
 export LCN_NVRAM=$T/nvram.txt
 
 ops=$T/attach.ops
@@ -55,28 +59,29 @@ python3 ../unit/cmp_skip.py "$T/attach.phy.ops" "$T/attach.phy.trace" \
 	sed '1s/^raw      /PHY+radio/'
 
 # Each channel's first switch after the init: from wl's write of the channel
-# to the SHM to its read of the frame count, which ends every switch
+# to the SHM to the op before its release of the forced HT clock
 python3 - "$ops" "$last" > "$T/switches" <<'PY'
 import sys
 last, start, seen = int(sys.argv[2]), 0, set()
 for line in open(sys.argv[1]):
     f = line.split()
-    if len(f) < 7 or not f[3].startswith('OBJ.') or f[6] != 'sel=0x10000':
+    if len(f) < 6:
         continue
     n = int(f[1][1:])
     if n <= last:
         continue
-    if f[3] == 'OBJ.WR' and f[4] == 'addr=0x00a0':
+    if f[3:5] == ['OBJ.WR', 'addr=0x00a0'] and f[6:7] == ['sel=0x10000']:
         start, ch = n + 1, int(f[5].split('=')[1], 16) & 0xff
-    elif f[3] == 'OBJ.RD' and f[4] == 'addr=0x00e0' and start:
+    elif f[3:5] == ['REG.WR', 'off=0x01e0'] and start:
         if ch not in seen:
             seen.add(ch)
-            print(start, n, ch)
+            print(start, n - 1, ch)
         start = 0
 PY
 printf '\n%-8s %-14s %s\n' channel ops PHY+radio
 sort -k3 -n "$T/switches" | while read sfirst slast ch; do
-	LCN_CHANNEL=$ch ./lcn40-trace switch "$ops" "$sfirst" "$slast" \
+	LCN_PRIME=full:$first:$last LCN_CHANNEL=$ch \
+		./lcn40-trace switch "$ops" "$sfirst" "$slast" \
 		-o "$T/sw$ch.trace" 2>/dev/null
 	grep -E ' (PHY|RAD)\.' "$T/sw$ch.trace" > "$T/sw$ch.phy.trace"
 	printf '%-8s %-14s %s\n' "$ch" "$sfirst:$slast" "$(python3 ../unit/cmp_skip.py \

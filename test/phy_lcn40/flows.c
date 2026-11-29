@@ -84,15 +84,30 @@ static void fill_sprom(void)
 	sprom.pa0b0 = lcn_nvram("pa0b0", 0);
 	sprom.pa0b1 = lcn_nvram("pa0b1", 0);
 	sprom.pa0b2 = lcn_nvram("pa0b2", 0);
+	sprom.core_pwr_info[0].maxpwr_2g = lcn_nvram("maxp2ga0", 0);
+	sprom.cckbw202gpo = lcn_nvram("cckbw202gpo", 0);
+	sprom.legofdmbw202gpo = lcn_nvram("legofdmbw202gpo", 0);
+	sprom.mcsbw202gpo = lcn_nvram("mcsbw202gpo", 0);
+	sprom.cckpwroffset = lcn_nvram("cckPwrOffset", 0);
 }
 
+static void set_channel(int ch)
+{
+	chan.hw_value = ch;
+	chan.center_freq = ch == 14 ? 2484 : 2407 + 5 * ch;
+	hw.conf.chandef.center_freq1 = chan.center_freq;
+	wldev.phy.channel = ch;
+	wldev.phy.chandef = &hw.conf.chandef;
+}
+
+/* Once: a flow after LCN_PRIME's starts from the state the first one left */
 static struct b43_wldev *setup(void)
 {
-	chan.hw_value = lcn_env("LCN_CHANNEL", 1);
-	chan.center_freq = chan.hw_value == 14 ? 2484 : 2407 + 5 * chan.hw_value;
+	if (lcn_dev)
+		return lcn_dev;
+
 	hw.conf.chandef.chan = &chan;
 	hw.conf.chandef.width = NL80211_CHAN_WIDTH_20;
-	hw.conf.chandef.center_freq1 = chan.center_freq;
 	wl.hw = &hw;
 
 	agent_ops.aread32 = agent_read32;
@@ -125,8 +140,6 @@ static struct b43_wldev *setup(void)
 	wldev.phy.rev = 3;
 	wldev.phy.radio_ver = 0x2065;
 	wldev.phy.radio_rev = 0;
-	wldev.phy.channel = chan.hw_value;
-	wldev.phy.chandef = &hw.conf.chandef;
 	lcn_dev = &wldev;
 
 	b43_phy_lcn40_op_prepare_structs(&wldev);
@@ -142,8 +155,9 @@ int lcn_run_flow(const char *name)
 		 * What b43 runs of the PHY from its init to the BSS up: the
 		 * analog switch of b43_wireless_core_reset() and of
 		 * b43_phy_bringup(), then b43_phy_init(), and the TX power
-		 * check of mac80211's first config.
+		 * check of mac80211's first config. wl's init tunes channel 1.
 		 */
+		set_channel(1);
 		dev->phy.chandef = NULL;
 		dev->phy.do_full_init = true;
 		dev->phy.ops->switch_analog(dev, true);
@@ -152,8 +166,11 @@ int lcn_run_flow(const char *name)
 		b43_phy_txpower_check(dev, B43_TXPWR_IGNORE_TIME |
 				      B43_TXPWR_IGNORE_TSSI);
 	} else if (!strcmp(name, "switch")) {
-		/* A channel switch after the init */
+		/* b43_op_config()'s switch to LCN_CHANNEL, the MAC suspended */
+		set_channel(lcn_env("LCN_CHANNEL", 1));
 		b43_switch_channel(dev, chan.hw_value);
+		if (dev->phy.ops->channel_calibrate)
+			dev->phy.ops->channel_calibrate(dev, false);
 	} else
 		return -1;
 	return 0;

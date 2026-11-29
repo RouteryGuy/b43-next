@@ -19,8 +19,9 @@ keeps the window's ops, the decoded SROM and b43's trace.
 
 `traces/mmio-attach/attach.txt.gz` is an x86 mmiotrace of wl's attach and
 `up`, without marks. The board values come from the SROM, rev 10:
-`srom.txt`, through `../sprom/decode_r8`, as the `LCN_NVRAM` the harness
-reads (`boardflags=0x400201`, `boardflags2=0x800`).
+`srom.txt`, through `../sprom/decode_r8`, `decode_r9` and `decode_r10`, as
+the `LCN_NVRAM` the harness reads (`boardflags=0x400201`,
+`boardflags2=0x800`, `ccode=XT`).
 
 wl writes a PHY register in one 32-bit access to 0x3fc, the address in the
 low half and the value in the high one, and in a read-modify-write the value
@@ -32,14 +33,13 @@ both as `PHY.WR`.
 The window runs from wl's first PHY operation after its ucode upload to the
 op before its first MAC enable, after its calibrations: #3395-#38599. b43
 runs the PHY calls of its core in its order, as `../phy_lcn` does in flow
-`full`. Which channel wl's init tunes is not established yet: `LCN_CHANNEL`
-is 1 unless set.
+`full`, on channel 1, the one wl writes to the SHM before its init (#3393).
 
-On 2026-11-27, `--min-block 8 --gap-tol 2`:
+On 2026-11-29, `--min-block 8 --gap-tol 2`:
 
 | capture | raw | PHY+radio |
 |---|---|---|
-| attach | 26662/35150 = 75.85% | 29346/29903 = 98.14% |
+| attach | 27185/35198 = 77.23% | 29899/29903 = 99.99% |
 
 b43 follows wl through the radio's switch on, the static tables, the TX gain
 table, the switch control table, the power offsets, the PAPD table's clear,
@@ -53,18 +53,31 @@ calibration: deaf, the PLL's update, another sense, the TX I/Q-LO calibration
 with its coefficients into the TX power table, another idle TSSI estimate,
 and the PAPD calibration's search of the TX index, twelve calibrations with
 their RX gain search, back to the hardware control (#9692-#36238), and the
-init's end: the RX gains, a tune pulse, a sense (#36252-#36520). That is the
-PHY's whole init. What b43 does not do yet in the window is the TX power
-check that follows it: the control off, the per-rate offsets at 0x340 and the
-64 at 0x80 (0, then -12), the target 0x24 in 0x4a7, the control back on with
-them (#37910-#38507).
+init's end: the RX gains, a tune pulse, a sense (#36252-#36520), and the TX
+power check of mac80211's first config: the control off, the rates' offsets
+at 0x340 and the 64 values at 0x80 (0, then -12), the target 0x24 in 0x4a7,
+the control back on with them (#37910-#38507).
 
-Each channel's first switch of wl's scans, flow `switch`, from wl's write of
-the channel to the SHM to its read of the frame count that ends every switch:
-376/376 PHY and radio ops, 100%, on each of the 14 channels. The switch's
-dividers are functions of the frequency that give the values of all 14
-channels; what else the tune writes per channel is a table from the
-capture.
+The rates' offsets are the LCN-PHY's, from the SROM's rev 9 rates and its
+CCK offset, at wl's target of 36 qdBm, under limits per channel that give
+the offsets wl writes on every channel of its scans: wl's locale for ccode
+XT, measured as the LCN-PHY's for the CQ57.
+
+Each channel's first switch of wl's scans, flow `switch` after the init's
+(`LCN_PRIME`), from wl's write of the channel to the SHM to the op before
+its release of the forced HT clock: 2011/2011 PHY and radio ops, 100%, on
+each of the 14 channels. The switch's dividers are functions of the
+frequency that give the values of all 14 channels; what else the tune writes
+per channel is a table from the capture. After the tune, its frame count and
+`b43_mac_enable()`'s place in `b43_op_config()`, wl writes back the
+calibration's results, sets the RX path up as at the init's end and makes
+the TX power check, which b43 makes in `channel_calibrate`.
+
+Of the capture's 312 switches after the init, all those before its first
+periodic calibration (#452224) are at 100% or 99.80%: in the latter wl's
+watchdog has moved the hardware control's start index (0x473 into 0x4a4)
+and the RX gain it keeps in 0xa57's high byte, which b43 does not do yet.
+After that calibration wl writes back its new results.
 
 Of that stretch b43 leaves out wl's write of 0x40 after the first pass of the
 RC calibration (0xc to 0x3) and its writes of 0x53c and 0x53d (0x0b8e and
@@ -85,6 +98,8 @@ wl's do only once b43 counts its flush as wl does.
 
 ## Environment
 
-`LCN_NVRAM` (the board's nvram: its board flags, 2.4 GHz RSSI and PA
-parameters), `LCN_CHANNEL` (1-14, default 1), `LCN_DEBUG=1` (each read past
-the window on stderr).
+`LCN_NVRAM` (the board's nvram: its board flags, 2.4 GHz RSSI, PA and
+per-rate power parameters), `LCN_CHANNEL` (flow `switch`'s channel, 1-14,
+default 1), `LCN_PRIME=FLOW:FIRST:LAST` (a flow on its own window first, whose
+ops are dropped: `full` on the init's for `switch`), `LCN_DEBUG=1` (each read
+past the window on stderr).

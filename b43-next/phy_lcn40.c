@@ -13,6 +13,7 @@
 #include "radio_2065.h"
 #include "tables_phy_lcn_common.h"
 #include "tables_phy_lcn40.h"
+#include "ppr.h"
 
 static int b43_phy_lcn40_op_allocate(struct b43_wldev *dev)
 {
@@ -131,6 +132,33 @@ static void b43_phy_lcn40_clear_tx_power_offsets(struct b43_wldev *dev)
 }
 
 /*
+ * The rates' offsets, then the 64 values wl writes with them at 0x80 on every
+ * channel of the capture, 0 then -12, whose use is not known; then the target
+ */
+static void b43_phy_lcn40_write_tx_pwr_target(struct b43_wldev *dev)
+{
+	struct b43_phy_lcn40 *lcn40 = dev->phy.lcn40;
+	u32 offsets[B43_LCN_TX_PWR_RATES], idx[64];
+	u16 save;
+	int i;
+
+	for (i = 0; i < B43_LCN_TX_PWR_RATES; i++)
+		offsets[i] = (s32)lcn40->tx_pwr_offset[i];
+	for (i = 0; i < ARRAY_SIZE(idx); i++)
+		idx[i] = i ? (u32)-12 : 0;
+
+	save = b43_lcn40tab_txpwr_lock(dev);
+	b43_lcntab_write_bulk(dev, B43_LCNTAB32(0x7,
+					B43_LCN_TX_PWR_CTRL_RATE_OFFSET),
+			      B43_LCN_TX_PWR_RATES, offsets);
+	b43_lcn40tab_txpwr_unlock(dev, save);
+	save = b43_lcn40tab_txpwr_lock(dev);
+	b43_lcntab_write_bulk(dev, B43_LCNTAB32(0x7, 0x80), ARRAY_SIZE(idx), idx);
+	b43_lcn40tab_txpwr_unlock(dev, save);
+	b43_phy_maskset(dev, 0x4a7, ~0xff, lcn40->tx_pwr_target);
+}
+
+/*
  * As the LCN-PHY's, 0x4d0's bit 2 and 0x478's bit 0 with the hardware control
  * as 0x6da's bit 6, and 0x46e set on entering it and cleared on leaving it.
  * To the hardware control, wl leaves npt as it is and sets its mode in one
@@ -154,6 +182,8 @@ static void b43_phy_lcn40_set_tx_pwr_ctrl(struct b43_wldev *dev, u16 mode)
 		b43_phy_write(dev, 0x46e, 0);
 	}
 	if (hw) {
+		if (lcn40->tx_pwr_target)
+			b43_phy_lcn40_write_tx_pwr_target(dev);
 		b43_phy_maskset(dev, 0x4a4, ~0x1ff, lcn40->tssi_idx);
 		b43_phy_lcn40_rewrite(dev, 0x4a5);
 		b43_phy_write(dev, 0x46e, 0x1);
@@ -947,7 +977,7 @@ static void b43_phy_lcn40_temp_sense(struct b43_wldev *dev)
 	b43_phy_lcn40_rewrite(dev, 0x40b);
 	b43_phy_lcn40_rewrite(dev, 0x40c);
 	b43_phy_lcn40_rewrite(dev, 0x40c);
-	b43_phy_lcn40_rewrite(dev, 0x6da);
+	b43_phy_set(dev, 0x6da, 0x40);
 	b43_phy_lcn40_rewrite(dev, 0x576);
 	b43_phy_set(dev, 0x577, 0x200);
 	b43_radio_2065_mod(dev, 0x018, 0x30, 0x10);
@@ -1489,6 +1519,11 @@ static const u16 b43_lcn40_papd_radio_regs[] = {
 	0x09f, 0x038, 0x027, 0x034, 0x021, 0x072,
 };
 
+/* The calibration's registers wl reads at a round's end and writes back */
+static const u16 b43_lcn40_papd_cal_regs[] = {
+	0x671, 0x673, 0x674, 0x675, 0x679, 0x676, 0x6da,
+};
+
 static const u16 b43_lcn40_tx_filter_papd[16] = {
 	0, 0x18a, 0xff16, 0x1d, 0x3a, 0x1d, 0x320, 0xfe76,
 	0x18, 0x30, 0x18, 0x344, 0xfea0, 0x26, 0x4c, 0x26,
@@ -1574,8 +1609,9 @@ static void b43_phy_lcn40_papd_round(struct b43_wldev *dev, u8 index,
 	u16 save_phy[ARRAY_SIZE(b43_lcn40_papd_phy_regs)];
 	u16 save_rf[ARRAY_SIZE(b43_lcn40_papd_radio_regs)];
 	u16 save_filter[16], save_911, save_4d7, valid[4];
+	struct b43_phy_lcn40 *lcn40 = dev->phy.lcn40;
 	struct lcn40_tx_gains gains;
-	u32 table[64], v;
+	u32 v;
 	u64 bits;
 	u8 save_bbmult, k;
 	int i, lo;
@@ -1669,16 +1705,12 @@ static void b43_phy_lcn40_papd_round(struct b43_wldev *dev, u8 index,
 	b43_lcntab_write(dev, B43_LCNTAB32(0x18, 0), v);
 	v = b43_lcntab_read(dev, B43_LCNTAB32(0x18, 0x3e));
 	b43_lcntab_write(dev, B43_LCNTAB32(0x18, 0x3f), v);
-	b43_lcntab_read_bulk(dev, B43_LCNTAB32(0x18, 0), ARRAY_SIZE(table),
-			     table);
-	/* What wl reads after the calibration and writes nowhere */
-	b43_phy_read(dev, 0x671);
-	b43_phy_read(dev, 0x673);
-	b43_phy_read(dev, 0x674);
-	b43_phy_read(dev, 0x675);
-	b43_phy_read(dev, 0x679);
-	b43_phy_read(dev, 0x676);
-	b43_phy_read(dev, 0x6da);
+	b43_lcntab_read_bulk(dev, B43_LCNTAB32(0x18, 0),
+			     ARRAY_SIZE(lcn40->papd_table), lcn40->papd_table);
+	for (i = 0; i < ARRAY_SIZE(b43_lcn40_papd_cal_regs); i++)
+		lcn40->papd_regs[i] = b43_phy_read(dev,
+						   b43_lcn40_papd_cal_regs[i]);
+	lcn40->papd_done = true;
 	b43_lcntab_read(dev, B43_LCNTAB32(0x18, 0x3f));
 
 	b43_phy_mask(dev, 0x44c, ~0x3);
@@ -1757,6 +1789,53 @@ static void b43_phy_lcn40_papd_cal(struct b43_wldev *dev)
 }
 
 /*
+ * What wl writes back after a channel switch: the TX I/Q-LO calibration's
+ * coefficients, into the TX power table in one pass, the radio's LO, and the
+ * PAPD calibration's table and registers. What it rewrites of 0x645-0x64a
+ * and 0x676 after them, and 0x6d1's bit 2 it clears, are not known.
+ */
+static void b43_phy_lcn40_restore_cal(struct b43_wldev *dev)
+{
+	struct b43_phy_lcn40 *lcn40 = dev->phy.lcn40;
+	u16 a = lcn40->txiqcc[0], b = lcn40->txiqcc[1], save;
+	u32 iq[128];
+	int i;
+
+	BUILD_BUG_ON(ARRAY_SIZE(b43_lcn40_papd_cal_regs) !=
+		     ARRAY_SIZE(lcn40->papd_regs));
+
+	if (!lcn40->tx_iqlo_done)
+		return;
+
+	b43_phy_lcn40_set_tx_iqcc(dev, a, b);
+	b43_phy_lcn40_set_tx_locc(dev, lcn40->txdidq);
+	b43_lcntab_read_bulk(dev, B43_LCNTAB32(0x7, 0x140), ARRAY_SIZE(iq), iq);
+	for (i = 0; i < ARRAY_SIZE(iq); i++)
+		iq[i] = (iq[i] & 0xfff00000) | ((u32)(a & 0x3ff) << 10) |
+			(b & 0x3ff);
+	save = b43_lcn40tab_txpwr_lock(dev);
+	b43_lcntab_write_bulk(dev, B43_LCNTAB32(0x7, 0x140), ARRAY_SIZE(iq), iq);
+	b43_lcn40tab_txpwr_unlock(dev, save);
+	save = b43_lcn40tab_txpwr_lock(dev);
+	b43_lcntab_fill(dev, B43_LCNTAB32(0x7, 0x1c0), ARRAY_SIZE(iq),
+			lcn40->txdidq);
+	b43_lcn40tab_txpwr_unlock(dev, save);
+	for (i = 0; i < ARRAY_SIZE(lcn40->loft); i++)
+		b43_radio_write(dev, 0x05c + i, lcn40->loft[i]);
+
+	if (!lcn40->papd_done)
+		return;
+	b43_lcntab_write_bulk(dev, B43_LCNTAB32(0x18, 0),
+			      ARRAY_SIZE(lcn40->papd_table), lcn40->papd_table);
+	for (i = 0; i < ARRAY_SIZE(b43_lcn40_papd_cal_regs); i++)
+		b43_phy_write(dev, b43_lcn40_papd_cal_regs[i], lcn40->papd_regs[i]);
+	for (i = 0x645; i <= 0x64a; i++)
+		b43_phy_lcn40_rewrite(dev, i);
+	b43_phy_mask(dev, 0x6d1, ~0x4);
+	b43_phy_lcn40_rewrite(dev, 0x676);
+}
+
+/*
  * wl's calibrations after the init's channel switch: as the LCN-PHY's
  * periodic calibration, deaf, the PLL's update requested with its control 0
  * rewritten as the LCN-PHY's tweaks do, a temperature sense, then the TX
@@ -1831,11 +1910,10 @@ static void b43_phy_lcn40_pulse_440(struct b43_wldev *dev)
 }
 
 /*
- * The init's end: the RX gains, a tune pulse and a sense, then 0x440's
- * pulses with 0x4e6's bit 0 and after 0x44a's 5, and 0x44c's bit 2. Between
- * the two pulses wl holds the Bluetooth coexistence, which is not done here.
+ * What wl sets after its calibrations and after every channel switch: the
+ * RX gains, a tune pulse and a sense, then 0x440's pulses with 0x4e6's bit 0
  */
-static void b43_phy_lcn40_init_end(struct b43_wldev *dev)
+static void b43_phy_lcn40_rx_setup(struct b43_wldev *dev)
 {
 	b43_phy_lcn40_rx_gain_setup(dev);
 	b43_phy_lcn40_tune_pulse(dev);
@@ -1846,6 +1924,16 @@ static void b43_phy_lcn40_init_end(struct b43_wldev *dev)
 	b43_phy_lcn40_pulse_440(dev);
 	b43_phy_mask(dev, 0x4e6, ~0x1);
 	b43_phy_lcn40_rewrite(dev, 0x4e5);
+}
+
+/*
+ * The init's end: then 0x440's pulses after 0x44a's 5, and 0x44c's bit 2.
+ * Between the two pulses wl holds the Bluetooth coexistence, which is not
+ * done here.
+ */
+static void b43_phy_lcn40_init_end(struct b43_wldev *dev)
+{
+	b43_phy_lcn40_rx_setup(dev);
 	b43_phy_write(dev, 0x44a, 0x5);
 	b43_phy_write(dev, 0x44a, 0);
 	b43_phy_lcn40_pulse_440(dev);
@@ -1965,10 +2053,112 @@ static unsigned int b43_phy_lcn40_op_get_default_chan(struct b43_wldev *dev)
 	return 1;
 }
 
+/*
+ * wl's locale for the HP 2230's ccode XT, in qdBm before the backoff: the
+ * limits that give the offsets wl writes on the 14 channels of its scans
+ */
+static const struct b43_ppr_locale b43_lcn40_locale_ofdm[] = {
+	{ 1, 1, 60 },
+	{ 2, 11, 64 },
+	{ 12, 13, 44 },
+	{ 14, 14, 40 },
+};
+
+static const struct b43_ppr_locale b43_lcn40_locale_cck[] = {
+	{ 1, 1, 58 },
+	{ 2, 10, 62 },
+	{ 11, 11, 60 },
+	{ 12, 13, 38 },
+	{ 14, 14, 54 },
+};
+
+/* The OFDM and MCS rates' backoff, as the LCN-PHY's */
+#define B43_LCN40_TX_PWR_BACKOFF	4
+/* The target wl writes on every channel of the capture */
+#define B43_LCN40_TX_PWR_TARGET		36
+
+/*
+ * The LCN-PHY's offsets from the SROM's rev 9 rates, at wl's fixed target:
+ * the CCK rates without the backoff, and with the SROM's offset of theirs
+ */
 static enum b43_txpwr_result
 b43_phy_lcn40_op_recalc_txpower(struct b43_wldev *dev, bool ignore_tssi)
 {
-	return B43_TXPWR_RES_DONE;
+	struct b43_phy *phy = &dev->phy;
+	struct b43_phy_lcn40 *lcn40 = phy->lcn40;
+	const struct ssbn_sprom *sprom = dev->dev->bus_sprom;
+	struct ieee80211_channel *chan = phy->chandef->chan;
+	u8 target = B43_LCN40_TX_PWR_TARGET, limit, cck;
+	s8 offset[B43_LCN_TX_PWR_RATES];
+	struct b43_ppr ppr;
+	unsigned int i;
+
+	b43_ppr_load_sprom_r9(&ppr, sprom, B43_BAND_2G, 0x1);
+	if (chan->max_power)
+		b43_ppr_apply_max(&ppr, max_t(int, INT_TO_Q52(chan->max_power) -
+					     sprom->antenna_gain.a0, 0));
+	if (phy->desired_txpower)
+		b43_ppr_apply_max(&ppr, INT_TO_Q52(phy->desired_txpower));
+
+	limit = b43_ppr_locale_limit(b43_lcn40_locale_cck,
+				     ARRAY_SIZE(b43_lcn40_locale_cck),
+				     chan->hw_value);
+	for (i = 0; i < B43_PPR_CCK_RATES; i++) {
+		cck = b43_ppr_get_cck(&ppr, i);
+		if (limit)
+			cck = min(cck, limit);
+		offset[i] = target - cck + 2 * sprom->cckpwroffset;
+	}
+
+	limit = b43_ppr_locale_limit(b43_lcn40_locale_ofdm,
+				     ARRAY_SIZE(b43_lcn40_locale_ofdm),
+				     chan->hw_value);
+	if (limit)
+		b43_ppr_apply_max(&ppr, limit);
+	b43_ppr_add(&ppr, -B43_LCN40_TX_PWR_BACKOFF);
+	for (i = 0; i < B43_PPR_OFDM_RATES; i++)
+		offset[B43_PPR_CCK_RATES + i] = target -
+			b43_ppr_get_ofdm(&ppr, B43_PPR_BW_20, B43_PPR_SISO, i);
+	for (i = 0; i < 8; i++)
+		offset[B43_PPR_CCK_RATES + B43_PPR_OFDM_RATES + i] = target -
+			b43_ppr_get_mcs(&ppr, B43_PPR_BW_20, B43_PPR_SISO, i);
+
+	if (target == lcn40->tx_pwr_target &&
+	    !memcmp(offset, lcn40->tx_pwr_offset, sizeof(offset)))
+		return B43_TXPWR_RES_DONE;
+	lcn40->tx_pwr_target = target;
+	memcpy(lcn40->tx_pwr_offset, offset, sizeof(offset));
+	return B43_TXPWR_RES_NEED_ADJUST;
+}
+
+/* As the LCN-PHY's: the control off, the target, the control back */
+static void b43_phy_lcn40_op_adjust_txpower(struct b43_wldev *dev)
+{
+	u16 mode;
+
+	if (!dev->phy.lcn40->tx_pwr_target)
+		return;
+
+	b43_mac_suspend(dev);
+	mode = b43_phy_read(dev, 0x4a4) & B43_LCN_TX_PWR_CTRL_MASK;
+	b43_phy_lcn40_set_tx_pwr_ctrl(dev, B43_LCN_TX_PWR_CTRL_OFF);
+	b43_phy_lcn40_write_tx_pwr_target(dev);
+	b43_phy_lcn40_set_tx_pwr_ctrl(dev, mode);
+	b43_mac_enable(dev);
+}
+
+/*
+ * After every channel switch wl writes back the calibration, sets the RX
+ * path up again and writes the TX power, changed or not
+ */
+static void b43_phy_lcn40_op_channel_calibrate(struct b43_wldev *dev,
+					       bool cac_done)
+{
+	b43_phy_lcn40_restore_cal(dev);
+	b43_phy_lcn40_rx_setup(dev);
+	b43_phy_lcn40_op_recalc_txpower(dev, true);
+	b43_phy_lcn40_op_adjust_txpower(dev);
+	b43_mac_enable(dev);
 }
 
 const struct b43_phy_operations b43_phyops_lcn40 = {
@@ -1986,4 +2176,6 @@ const struct b43_phy_operations b43_phyops_lcn40 = {
 	.switch_channel		= b43_phy_lcn40_op_switch_channel,
 	.get_default_chan	= b43_phy_lcn40_op_get_default_chan,
 	.recalc_txpower		= b43_phy_lcn40_op_recalc_txpower,
+	.adjust_txpower		= b43_phy_lcn40_op_adjust_txpower,
+	.channel_calibrate	= b43_phy_lcn40_op_channel_calibrate,
 };
