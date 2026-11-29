@@ -353,6 +353,7 @@ static void b43_phy_lcn40_tssi_setup(struct b43_wldev *dev)
 	b43_radio_set(dev, 0x01f, 0x1);
 	b43_radio_set(dev, 0x0cd, 0x2);
 	b43_radio_2065_rewrite(dev, 0x020);
+	udelay(20);
 	b43_radio_2065_rewrite(dev, 0x0ce);
 	b43_radio_set(dev, 0x01c, 0x1);
 	b43_radio_set(dev, 0x0c3, 0x2);
@@ -377,6 +378,7 @@ static void b43_phy_lcn40_sense_setup(struct b43_wldev *dev)
 	b43_phy_set(dev, 0x4de, 0x4000);
 	b43_phy_set(dev, 0x4e6, 0x1);
 	b43_phy_lcn40_rewrite(dev, 0x4e5);
+	udelay(10);
 	b43_phy_mask(dev, 0x4e5, ~0x1);
 	b43_phy_mask(dev, 0x4de, ~0x4000);
 }
@@ -526,6 +528,8 @@ static void b43_phy_lcn40_baseband_init(struct b43_wldev *dev)
 	b43_radio_write(dev, 0x085, 0x0604);
 	b43_phy_set(dev, 0x44d, 0x400);
 	b43_phy_set(dev, 0x44c, 0x100);
+	/* A fixed wait, wl's 1 ms */
+	usleep_range(1000, 2000);
 	b43_phy_write(dev, 0x44a, 0);
 	b43_phy_set(dev, 0x440, 0x1);
 	b43_phy_mask(dev, 0x44b, ~0x8);
@@ -778,8 +782,11 @@ static void b43_radio_2065_tune(struct b43_wldev *dev, u16 freq,
 	b43_radio_set(dev, 0x0cb, 0x8210);
 	b43_radio_mask(dev, 0x082, ~0x40);
 	b43_radio_mask(dev, 0x090, ~0x3);
+	udelay(20);
 	b43_radio_set(dev, 0x082, 0x40);
+	udelay(20);
 	b43_radio_set(dev, 0x090, 0x1);
+	udelay(20);
 	b43_radio_set(dev, 0x090, 0x2);
 	udelay(100);
 	b43_radio_set(dev, 0x0c4, 0x400);
@@ -949,7 +956,7 @@ static void b43_phy_lcn40_chan_rf_setup(struct b43_wldev *dev)
 
 /*
  * As the LCN-PHY's vbat and temperature sense, with no frame: the four
- * values the PHY senses with 0x4d0's bit 5 set, which wl reads at once.
+ * values the PHY senses with 0x4d0's bit 5 set, which wl reads 10 us after.
  * What wl reads 0x4de twice for besides is not known, nor what it rewrites
  * of 0x40d, 0x4a2, 0x40b and 0x40c; 0x4de, 0x4a4 and 0x50c it restores
  * by rewriting them.
@@ -1010,7 +1017,9 @@ static void b43_phy_lcn40_temp_sense(struct b43_wldev *dev)
 	b43_radio_set(dev, 0x042, 0xc00);
 	b43_radio_set(dev, 0x0c8, 0x4);
 	b43_phy_lcn40_sense_setup(dev);
+	udelay(10);
 	b43_phy_set(dev, 0x4d0, 0x20);
+	udelay(10);
 
 	for (i = 0; i < ARRAY_SIZE(lcn40->sense); i++)
 		lcn40->sense[i] = b43_phy_read(dev, B43_LCN40_SENSE(i));
@@ -1697,9 +1706,12 @@ static void b43_phy_lcn40_papd_round(struct b43_wldev *dev, u8 index,
 	b43_phy_mask(dev, 0x440, ~0x1);
 	b43_phy_set(dev, 0x6da, 0x8000);
 	b43_phy_set(dev, 0x49c, 0x1);
+	udelay(10);
 
 	k = b43_phy_lcn40_papd_gain_search(dev);
 	b43_phy_lcn40_papd_rx_gain(dev, false, 0, k << 9, 0);
+	/* wl's 1 ms before the final run only, none before the search's */
+	usleep_range(1000, 2000);
 	b43_phy_lcn40_papd_run(dev, false, full);
 
 	for (i = 0; i < 4; i++)

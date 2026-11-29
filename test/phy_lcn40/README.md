@@ -105,3 +105,15 @@ per-rate power parameters), `LCN_CHANNEL` (flow `switch`'s channel, 1-14,
 default 1), `LCN_PRIME=FLOW:FIRST:LAST` (a flow on its own window first, whose
 ops are dropped: `full` on the init's for `switch`), `LCN_DEBUG=1` (each read
 past the window on stderr).
+
+## Waits
+
+Under mmiotrace a PHY or radio write and a read take 6 us; what lasts more
+in the capture is a wait of wl's. In the init and the switch, by the gaps of
+the capture's timestamps (2026-11-29): polls of 0x451 (TX I/Q-LO, every
+100 us), 0x676 (PAPD) and radio 0x214 (RC calibration), which b43 polls;
+fixed waits of 1 ms after 0x44c's bit 8 at the init and before each PAPD
+round's final run, 300 us and 100 us in the channel's RF setup, 3 x 20 us
+and 100 us in the 2065's VCO calibration, 20 us after radio 0x020 in the
+TSSI setup, 10 us in the sense setup's pulse of 0x4e5, after 0x49c's bit 0
+in each PAPD round, and twice in the temperature sense. b43 waits as long.
