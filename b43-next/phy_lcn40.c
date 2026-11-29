@@ -574,9 +574,8 @@ struct b43_radio_2065_rccal {
  * The RC calibration: three passes of the engine, as the 2057's and the
  * 2069's. After each, wl reads the status once more, then the code, the
  * status or both. What it reads 0x40 and the code for before the first pass
- * is not known, nor where its write of 0x40 after the first comes from (0xc
- * to 0x3 on the HP 2230): the write is left out, the read of the code that
- * follows it is not.
+ * is not known, nor where the 3 it writes to 0x40 after the first comes from
+ * (0xc before it on the HP 2230), written as wl's constant.
  */
 static bool b43_radio_2065_rccal(struct b43_wldev *dev,
 				 struct b43_radio_2065_rccal *res)
