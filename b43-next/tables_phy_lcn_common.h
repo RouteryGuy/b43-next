@@ -28,6 +28,8 @@ extern const u32 b43_lcntab_papd_samples[8];
 u32 b43_lcntab_read(struct b43_wldev *dev, u32 offset);
 void b43_lcntab_read_bulk(struct b43_wldev *dev, u32 offset,
 			  unsigned int nr_elements, void *_data);
+void b43_lcntab_read_log(struct b43_wldev *dev, u32 offset,
+			 unsigned int nr_elements);
 void b43_lcntab_write(struct b43_wldev *dev, u32 offset, u32 value);
 void b43_lcntab_write_bulk(struct b43_wldev *dev, u32 offset,
 			   unsigned int nr_elements, const void *_data);

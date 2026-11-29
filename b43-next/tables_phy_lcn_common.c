@@ -152,34 +152,34 @@ const u32 b43_lcntab_papd_samples[8] = {
  * R/W ops.
  **************************************************/
 
-u32 b43_lcntab_read(struct b43_wldev *dev, u32 offset)
+/* One element at the table port's address, which then moves to the next */
+static u32 b43_lcntab_read_data(struct b43_wldev *dev, u32 type)
 {
-	u32 type, value;
-
-	type = offset & B43_LCNTAB_TYPEMASK;
-	offset &= ~B43_LCNTAB_TYPEMASK;
-	B43_WARN_ON(offset > 0xFFFF);
+	u32 value;
 
 	switch (type) {
 	case B43_LCNTAB_8BIT:
-		b43_phy_write(dev, B43_PHY_LCN_TABLE_ADDR, offset);
-		value = b43_phy_read(dev, B43_PHY_LCN_TABLE_DATALO) & 0xFF;
-		break;
+		return b43_phy_read(dev, B43_PHY_LCN_TABLE_DATALO) & 0xFF;
 	case B43_LCNTAB_16BIT:
-		b43_phy_write(dev, B43_PHY_LCN_TABLE_ADDR, offset);
-		value = b43_phy_read(dev, B43_PHY_LCN_TABLE_DATALO);
-		break;
+		return b43_phy_read(dev, B43_PHY_LCN_TABLE_DATALO);
 	case B43_LCNTAB_32BIT:
-		b43_phy_write(dev, B43_PHY_LCN_TABLE_ADDR, offset);
 		value = b43_phy_read(dev, B43_PHY_LCN_TABLE_DATALO);
-		value |= (b43_phy_read(dev, B43_PHY_LCN_TABLE_DATAHI) << 16);
-		break;
+		return value | b43_phy_read(dev, B43_PHY_LCN_TABLE_DATAHI) << 16;
 	default:
 		B43_WARN_ON(1);
-		value = 0;
+		return 0;
 	}
+}
 
-	return value;
+u32 b43_lcntab_read(struct b43_wldev *dev, u32 offset)
+{
+	u32 type = offset & B43_LCNTAB_TYPEMASK;
+
+	offset &= ~B43_LCNTAB_TYPEMASK;
+	B43_WARN_ON(offset > 0xFFFF);
+
+	b43_phy_write(dev, B43_PHY_LCN_TABLE_ADDR, offset);
+	return b43_lcntab_read_data(dev, type);
 }
 
 void b43_lcntab_read_bulk(struct b43_wldev *dev, u32 offset,
@@ -198,25 +198,44 @@ void b43_lcntab_read_bulk(struct b43_wldev *dev, u32 offset,
 	for (i = 0; i < nr_elements; i++) {
 		switch (type) {
 		case B43_LCNTAB_8BIT:
-			*data = b43_phy_read(dev,
-					     B43_PHY_LCN_TABLE_DATALO) & 0xFF;
+			*data = b43_lcntab_read_data(dev, type);
 			data++;
 			break;
 		case B43_LCNTAB_16BIT:
-			*((u16 *)data) = b43_phy_read(dev,
-						      B43_PHY_LCN_TABLE_DATALO);
+			*((u16 *)data) = b43_lcntab_read_data(dev, type);
 			data += 2;
 			break;
 		case B43_LCNTAB_32BIT:
-			*((u32 *)data) = b43_phy_read(dev,
-						B43_PHY_LCN_TABLE_DATALO);
-			*((u32 *)data) |= (b43_phy_read(dev,
-					   B43_PHY_LCN_TABLE_DATAHI) << 16);
+			*((u32 *)data) = b43_lcntab_read_data(dev, type);
 			data += 4;
 			break;
 		default:
 			B43_WARN_ON(1);
 		}
+	}
+}
+
+/*
+ * As b43_lcntab_read_bulk(), for reads whose values nobody uses: see
+ * b43_phy_read_log()
+ */
+void b43_lcntab_read_log(struct b43_wldev *dev, u32 offset,
+			 unsigned int nr_elements)
+{
+	u32 type = offset & B43_LCNTAB_TYPEMASK;
+	unsigned int i;
+	u32 value;
+
+	offset &= ~B43_LCNTAB_TYPEMASK;
+	B43_WARN_ON(offset > 0xFFFF);
+
+	b43_phy_write(dev, B43_PHY_LCN_TABLE_ADDR, offset);
+	for (i = 0; i < nr_elements; i++) {
+		value = b43_lcntab_read_data(dev, type);
+		if (B43_DEBUG)
+			b43info(dev->wl, "table rd 0x%02x:0x%03x = 0x%0*x\n",
+				offset >> 10, (offset + i) & 0x3ff,
+				type == B43_LCNTAB_32BIT ? 8 : 4, value);
 	}
 }
 
