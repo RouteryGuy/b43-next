@@ -39,7 +39,7 @@ On 2026-11-27, `--min-block 8 --gap-tol 2`:
 
 | capture | raw | PHY+radio |
 |---|---|---|
-| attach | 26510/35143 = 75.43% | 29187/29903 = 97.61% |
+| attach | 26662/35150 = 75.85% | 29346/29903 = 98.14% |
 
 b43 follows wl through the radio's switch on, the static tables, the TX gain
 table, the switch control table, the power offsets, the PAPD table's clear,
@@ -52,8 +52,12 @@ tune, the TX filters, the channel's tweaks and the temperature sense
 calibration: deaf, the PLL's update, another sense, the TX I/Q-LO calibration
 with its coefficients into the TX power table, another idle TSSI estimate,
 and the PAPD calibration's search of the TX index, twelve calibrations with
-their RX gain search, back to the hardware control (#9692-#36238). What wl
-does next, to its first MAC enable, starts with 0x420 (#36252).
+their RX gain search, back to the hardware control (#9692-#36238), and the
+init's end: the RX gains, a tune pulse, a sense (#36252-#36520). That is the
+PHY's whole init. What b43 does not do yet in the window is the TX power
+check that follows it: the control off, the per-rate offsets at 0x340 and the
+64 at 0x80 (0, then -12), the target 0x24 in 0x4a7, the control back on with
+them (#37910-#38507).
 
 Each channel's first switch of wl's scans, flow `switch`, from wl's write of
 the channel to the SHM to its read of the frame count that ends every switch:

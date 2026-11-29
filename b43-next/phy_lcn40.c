@@ -1776,6 +1776,82 @@ static void b43_phy_lcn40_periodic_cal(struct b43_wldev *dev)
 	b43_phy_lcn40_papd_cal(dev);
 }
 
+/*
+ * What wl sets after its calibrations, mostly the RX path's gains, from this
+ * board on channel 1 alone: what of it depends on the channel, the board or
+ * the temperature is not known
+ */
+static void b43_phy_lcn40_rx_gain_setup(struct b43_wldev *dev)
+{
+	b43_phy_maskset(dev, 0x420, ~0x1b, 0x0b);
+	b43_radio_2065_rewrite(dev, 0x050);
+	b43_radio_write(dev, 0x051, 0x36e2);
+	b43_radio_2065_rewrite(dev, 0x04f);
+	b43_phy_lcn40_rewrite(dev, 0x54e);
+	b43_phy_lcn40_rewrite(dev, 0xa32);
+	b43_phy_mask(dev, 0x50a, ~0x1);
+	b43_phy_set(dev, 0x463, 0x4600);
+	b43_phy_mask(dev, 0xa58, ~0x140);
+	b43_phy_set(dev, 0x42f, 0x8);
+	b43_phy_set(dev, 0x5fa, 0x2);
+	b43_phy_write(dev, 0x41f, 0x3f);
+	b43_phy_lcn40_rewrite(dev, 0x5ed);
+	b43_radio_write(dev, 0x02b, 0x51f1);
+	b43_phy_mask(dev, 0x5e9, ~0xa);
+	b43_phy_lcn40_rewrite(dev, 0x5ea);
+	b43_phy_maskset(dev, 0x5e0, ~0x61d, 0x610);
+	b43_phy_maskset(dev, 0x5e1, ~0x3b00, 0x2000);
+	b43_phy_maskset(dev, 0x5e2, ~0xe05, 0xa05);
+	b43_phy_maskset(dev, 0x5e3, ~0x1e, 0x10);
+	b43_phy_maskset(dev, 0x5e4, ~0x7, 0x4);
+	b43_phy_maskset(dev, 0x5e5, ~0x1a, 0xa);
+	b43_phy_set(dev, 0x5e6, 0xa);
+	b43_phy_lcn40_rewrite(dev, 0x5e7);
+	b43_phy_maskset(dev, 0x5e8, ~0xf1e, 0xa14);
+	b43_phy_set(dev, 0x5e9, 0xa);
+	b43_phy_lcn40_rewrite(dev, 0x573);
+	b43_phy_lcn40_rewrite(dev, 0x572);
+	b43_phy_write(dev, 0xa57, 0x6161);
+	b43_phy_lcn40_rewrite(dev, 0xa56);
+	b43_phy_set(dev, 0xa57, 0x200);
+	b43_lcntab_write(dev, B43_LCNTAB16(0x8, 0x3c), 0x14);
+	b43_phy_maskset(dev, 0xa6d, ~0x7, 0x3);
+	b43_phy_maskset(dev, 0x572, ~0xa0, 0x80);
+}
+
+/* wl's pulses of 0x440's bit 0, twice */
+static void b43_phy_lcn40_pulse_440(struct b43_wldev *dev)
+{
+	int i;
+
+	for (i = 0; i < 2; i++) {
+		b43_phy_mask(dev, 0x440, ~0x1);
+		b43_phy_set(dev, 0x440, 0x1);
+	}
+}
+
+/*
+ * The init's end: the RX gains, a tune pulse and a sense, then 0x440's
+ * pulses with 0x4e6's bit 0 and after 0x44a's 5, and 0x44c's bit 2. Between
+ * the two pulses wl holds the Bluetooth coexistence, which is not done here.
+ */
+static void b43_phy_lcn40_init_end(struct b43_wldev *dev)
+{
+	b43_phy_lcn40_rx_gain_setup(dev);
+	b43_phy_lcn40_tune_pulse(dev);
+	b43_phy_lcn40_temp_sense(dev);
+	b43_phy_lcn40_rewrite(dev, 0xa53);
+	b43_phy_lcn40_rewrite(dev, 0xa52);
+	b43_phy_set(dev, 0x4e6, 0x1);
+	b43_phy_lcn40_pulse_440(dev);
+	b43_phy_mask(dev, 0x4e6, ~0x1);
+	b43_phy_lcn40_rewrite(dev, 0x4e5);
+	b43_phy_write(dev, 0x44a, 0x5);
+	b43_phy_write(dev, 0x44a, 0);
+	b43_phy_lcn40_pulse_440(dev);
+	b43_phy_set(dev, 0x44c, 0x4);
+}
+
 static int b43_phy_lcn40_op_init(struct b43_wldev *dev)
 {
 	int err;
@@ -1792,6 +1868,7 @@ static int b43_phy_lcn40_op_init(struct b43_wldev *dev)
 	if (err)
 		return err;
 	b43_phy_lcn40_periodic_cal(dev);
+	b43_phy_lcn40_init_end(dev);
 	return 0;
 }
 
