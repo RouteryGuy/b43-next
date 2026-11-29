@@ -13,8 +13,9 @@
 # MAC's (PHYSEL below), as cq57.sh. Then the first switch of wl's scans, to
 # channel 2, from the MAC's suspend to its enable, which the station's scan
 # (B43_SCAN) makes on b43's side: the PHY's, radio's and MAC's operations
-# with the forced HT clock and the channel's cookie. GATE_TMP keeps the
-# working files.
+# with the forced HT clock and the channel's cookie. It fails if b43 touches
+# the PHY or the radio with the MAC enabled. GATE_TMP keeps the working
+# files.
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../.." && pwd)
@@ -50,6 +51,13 @@ grep -E "$PHYSEL" "$T/b43.cut" > "$T/b43.phy"
 python3 ../unit/cmp_skip.py "$T/cap.phy" "$T/b43.phy" "1:$z" \
 	--board hp-2230 --bus --rmw --anchor-values --min-block 8 --gap-tol 2 2>/dev/null |
 	grep -A2 '^raw ' | sed '1s/^raw          /PHY+radio+MAC/'
+
+# Below the AC a PHY or radio access with the MAC enabled is an error, which
+# assert_mac_suspended() dumps in a debug build: none in b43's whole run
+awk '$2 == "MAC.MCTRL" { en = $3 ~ /[13579bdf]$/; next }
+     en && $2 ~ /^(PHY|RAD)\./ { n++; if (!first) first = NR }
+     END { if (n) { printf "PHY/radio with the MAC enabled: %d ops, first at line %d\n", n, first; exit 1 } }' \
+	"$T/b43.trace"
 
 # The switch: the suspend before the cookie of channel 2 to the next enable
 SWSEL="$PHYSEL| REG\.(RD|WR) +off=0x01e0 | OBJ\.(RD|WR) +addr=0x00a0 "
