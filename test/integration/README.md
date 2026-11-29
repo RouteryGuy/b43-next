@@ -174,6 +174,27 @@ and starts the BSS with no MAC suspend failed, no warning:
 `raw` is against wl's run with the 928: with another ucode the upload's
 words and the initvals differ from the capture's.
 
+### The LCN40-PHY: the HP 2230
+
+```sh
+./hp2230.sh
+```
+
+runs b43 on the HP 2230's BCM43142 (corerev 33, LCN40-PHY rev 3, radio
+2065) against its attach capture, a station, from the probe to the up and a
+scan of channel 2, and scores the window up to wl's first MAC enable, then
+the scan's switch from the MAC's suspend to its enable. It needs
+`$TRACES/bcm43142-rev1/hp-2230` and b43-next-trace-tools with the LCN40-PHY's
+firmware names (`fw_from_capture --rev 33`). What differs from the CQ57:
+
+- the radio's identity at RADIO24_CONTROL 0 and 1, as on the AC;
+- a PHY register written in one 32-bit access to PHY_CONTROL, the address in
+  the low half and the value in the high one;
+- wl reads 224 words of the OTP, bcma 230: the 6 it leaves out, with the
+  revision and the CRC, come from the board's dump, `B43_SROM=WORD:FILE`
+  (its first word at WORD of ChipCommon's SROM window);
+- `B43_SCAN=CH,...`, a station's software scan as mac80211 makes it.
+
 ### bcma's PMU against the stock attach
 
 ```sh
