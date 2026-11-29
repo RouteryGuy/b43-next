@@ -1901,10 +1901,15 @@ static void b43_phy_lcn40_periodic_cal(struct b43_wldev *dev)
 	b43_phy_lcn40_papd_cal(dev);
 }
 
+/* 0xa57's two RX gains as wl sets them up, before the watchdog's adjustment */
+#define B43_LCN40_A57_LO	0x61
+#define B43_LCN40_A57_HI	0x63
+
 /*
  * What wl sets after its calibrations, mostly the RX path's gains, from this
  * board on channel 1 alone: what of it depends on the channel, the board or
- * the temperature is not known
+ * the temperature is not known. 0xa57's high byte takes the watchdog's
+ * adjustment, its low byte waits for the watchdog's next write.
  */
 static void b43_phy_lcn40_rx_gain_setup(struct b43_wldev *dev)
 {
@@ -1938,7 +1943,8 @@ static void b43_phy_lcn40_rx_gain_setup(struct b43_wldev *dev)
 	b43_phy_lcn40_rewrite(dev, 0x572);
 	b43_phy_write(dev, 0xa57, 0x6161);
 	b43_phy_lcn40_rewrite(dev, 0xa56);
-	b43_phy_set(dev, 0xa57, 0x200);
+	b43_phy_maskset(dev, 0xa57, 0xff,
+			(B43_LCN40_A57_HI + dev->phy.lcn40->rxgain_adj) << 8);
 	b43_lcntab_write(dev, B43_LCNTAB16(0x8, 0x3c), 0x14);
 	b43_phy_maskset(dev, 0xa6d, ~0x7, 0x3);
 	b43_phy_maskset(dev, 0x572, ~0xa0, 0x80);
@@ -2035,6 +2041,122 @@ static void b43_phy_lcn40_init_end(struct b43_wldev *dev)
 	b43_hf_write(dev, b43_hf_read(dev) | B43_HF_ANTDIVHELP);
 
 	b43_phy_set(dev, 0x44c, 0x4);
+}
+
+/**************************************************
+ * Watchdog.
+ **************************************************/
+
+/*
+ * The microcode's count on which wl's watchdog moves the RX gain: down by a
+ * step when it grows by more than B43_LCN40_RXGAIN_CNT_HIGH in a turn, back
+ * up by one after B43_LCN40_RXGAIN_QUIET turns without. What it counts is
+ * not known; the threshold is fitted: in the capture a growth of 20 does not
+ * move the gain, one of 34 does.
+ */
+#define B43_LCN40_SHM_RXGAIN_CNT	0x010c
+#define B43_LCN40_RXGAIN_CNT_HIGH	26
+#define B43_LCN40_RXGAIN_QUIET		20
+#define B43_LCN40_RXGAIN_STEP		3
+#define B43_LCN40_RXGAIN_MIN		(-18)
+
+/*
+ * The RX gain moved by @step, 0 when it is already at its minimum: 0x472's
+ * low byte by the step and 0x432's against it, each from its value, which
+ * the channel switch leaves; 0xa57's two gains from their setup's. 0x472
+ * stops at 0x36 and 0x432 at 0xb8, as in the capture; back up, they stop at
+ * the HP 2230's values before any step, which the capture does not reach.
+ */
+static void b43_phy_lcn40_rxgain_write(struct b43_wldev *dev, int step)
+{
+	s8 adj = dev->phy.lcn40->rxgain_adj;
+	u16 v;
+
+	v = b43_phy_read(dev, 0x472);
+	b43_phy_write(dev, 0x472,
+		      (v & 0xff00) | clamp_t(int, (v & 0xff) + step, 0x36, 0x46));
+	v = b43_phy_read(dev, 0x432);
+	b43_phy_write(dev, 0x432,
+		      (v & 0xff00) | clamp_t(int, (v & 0xff) - step, 0xaf, 0xb8));
+	b43_phy_maskset(dev, 0xa57, 0xff00, B43_LCN40_A57_LO + adj);
+	b43_phy_maskset(dev, 0xa57, 0xff, (B43_LCN40_A57_HI + adj) << 8);
+	b43_phy_lcn40_tune_pulse(dev);
+}
+
+/*
+ * The RX gain's part of a watchdog turn, with the MAC suspended: the first
+ * turn only takes the count. A high count writes the gain even at its
+ * minimum.
+ */
+static void b43_phy_lcn40_rxgain_adjust(struct b43_wldev *dev)
+{
+	struct b43_phy_lcn40 *lcn40 = dev->phy.lcn40;
+	bool first = !lcn40->rxgain_cnt_valid;
+	u16 cnt, grown;
+	int step;
+
+	cnt = b43_shm_read16(dev, B43_SHM_SHARED, B43_LCN40_SHM_RXGAIN_CNT);
+	grown = cnt - lcn40->rxgain_cnt;
+	lcn40->rxgain_cnt = cnt;
+	lcn40->rxgain_cnt_valid = true;
+	if (first)
+		return;
+
+	if (grown > B43_LCN40_RXGAIN_CNT_HIGH) {
+		step = lcn40->rxgain_adj > B43_LCN40_RXGAIN_MIN ?
+		       -B43_LCN40_RXGAIN_STEP : 0;
+	} else {
+		if (lcn40->rxgain_quiet < B43_LCN40_RXGAIN_QUIET)
+			lcn40->rxgain_quiet++;
+		if (lcn40->rxgain_quiet < B43_LCN40_RXGAIN_QUIET ||
+		    !lcn40->rxgain_adj)
+			return;
+		step = B43_LCN40_RXGAIN_STEP;
+	}
+	lcn40->rxgain_adj += step;
+	lcn40->rxgain_quiet = 0;
+	b43_phy_lcn40_rxgain_write(dev, step);
+}
+
+/*
+ * The LCN-PHY's move of the hardware control's start index to the index it
+ * reached, with no npt: once it has sent more than a frame since its
+ * turn-on, the last sense or the last move
+ */
+static void b43_phy_lcn40_tx_pwr_update_idx(struct b43_wldev *dev)
+{
+	struct b43_phy_lcn40 *lcn40 = dev->phy.lcn40;
+	u16 tx_total;
+
+	tx_total = b43_shm_read16(dev, B43_SHM_SHARED, B43_SHM_SH_TXALLFRM);
+	if ((u16)(tx_total - lcn40->tssi_tx_cnt) <= 1)
+		return;
+	lcn40->tssi_tx_cnt = tx_total;
+	lcn40->tssi_idx = b43_phy_lcn40_get_current_tx_pwr_idx(dev) * 2;
+	b43_phy_maskset(dev, 0x4a4, ~0x1ff, lcn40->tssi_idx);
+}
+
+/*
+ * The PHY's part of wl's 1 s watchdog, which it skips while scanning: the RX
+ * gain, the hardware control's start index and the sense values
+ */
+static void b43_phy_lcn40_op_pwork_1sec(struct b43_wldev *dev)
+{
+	struct b43_phy_lcn40 *lcn40 = dev->phy.lcn40;
+	int i;
+
+	if (dev->wl->ps_scanning)
+		return;
+
+	b43_mac_suspend(dev);
+	b43_phy_lcn40_rxgain_adjust(dev);
+	b43_mac_enable(dev);
+
+	if ((b43_phy_read(dev, 0x4a4) & B43_LCN_TX_PWR_CTRL_MASK) ==
+	    B43_LCN_TX_PWR_CTRL_HW)
+		b43_phy_lcn40_tx_pwr_update_idx(dev);
+	for (i = 0; i < ARRAY_SIZE(lcn40->sense); i++)
+		lcn40->sense[i] = b43_phy_read(dev, B43_LCN40_SENSE(i));
 }
 
 static int b43_phy_lcn40_op_init(struct b43_wldev *dev)
@@ -2309,6 +2431,7 @@ const struct b43_phy_operations b43_phyops_lcn40 = {
 	.get_default_chan	= b43_phy_lcn40_op_get_default_chan,
 	.recalc_txpower		= b43_phy_lcn40_op_recalc_txpower,
 	.adjust_txpower		= b43_phy_lcn40_op_adjust_txpower,
+	.pwork_1sec		= b43_phy_lcn40_op_pwork_1sec,
 	.channel_calibrate	= b43_phy_lcn40_op_channel_calibrate,
 	B43_CAL_OPS(b43_phy_lcn40_cal_entries)
 };

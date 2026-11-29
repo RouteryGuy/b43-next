@@ -105,9 +105,9 @@ and their headers into this tree's names and paths.
   two buses that binds to the kernel's core device and leaves ChipCommon,
   PMU and GPIO to the kernel, as OpenWrt's `wl_glue` does for `wl`.
 - The LCN-PHY's init as wl's: it is built, and far from it
-  (`test/phy_lcn/README.md`). The LCN40-PHY's init and channel switch as
-  wl's (`test/phy_lcn40/README.md`); its watchdog, periodic calibration and
-  40 MHz are not there yet.
+  (`test/phy_lcn/README.md`). The LCN40-PHY's init, channel switch and
+  watchdog as wl's (`test/phy_lcn40/README.md`); its periodic calibration
+  and 40 MHz are not there yet.
 - The cores of `b43legacy` (revisions 2 and 4), and the ssb PCMCIA host.
 
 ## License

@@ -11,8 +11,18 @@ struct b43_phy_lcn40 {
 	u8 tx_pwr_curr_idx;
 	/* The hardware control's start index, in half steps */
 	u16 tssi_idx;
-	/* Frames transmitted when the hardware control came on */
+	/*
+	 * Frames transmitted at the hardware control's turn-on, at the last
+	 * sense or at the watchdog's last move of the start index
+	 */
 	u16 tssi_tx_cnt;
+	/* The watchdog's RX gain adjustment, 0 down to B43_LCN40_RXGAIN_MIN */
+	s8 rxgain_adj;
+	/* Its turns since it last wrote the RX gain */
+	u8 rxgain_quiet;
+	/* The microcode's count it read at its last turn, once it has one */
+	u16 rxgain_cnt;
+	bool rxgain_cnt_valid;
 	/* The temperature sense's values, 0x476, 0x477, 0x479 and 0x47a */
 	u16 sense[4];
 	/* The TX I/Q-LO calibration's results, and whether it ran */
