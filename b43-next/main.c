@@ -1887,6 +1887,20 @@ static void b43_bcma_wireless_core_reset(struct b43_wldev *dev, bool gmode)
 		flags |= B43_BCMA_IOCTL_GMODE;
 	b43_device_enable(dev, flags);
 
+	/*
+	 * wl on the BCM43142 turns the MAC's side of the PHY clock on at every
+	 * core reset, before MACCTL enables the IHR, so through the object
+	 * window (IHR word n is MMIO 0x400 + 2n): bit 14 with it first, then
+	 * the clock alone. What bit 14 is is not known.
+	 */
+	if (dev->dev->chip_id == BCMN_CHIP_ID_BCM43142) {
+		u16 hdr = (B43_MMIO_PSM_PHY_HDR - 0x400) / 2;
+
+		b43_shm_write16(dev, B43_SHM_HW, hdr,
+				0x4000 | B43_PSM_HDR_MAC_PHY_CLOCK_EN);
+		b43_shm_write16(dev, B43_SHM_HW, hdr, B43_PSM_HDR_MAC_PHY_CLOCK_EN);
+	}
+
 	if (b43_is_ac_core(dev)) {
 		u16 tmp;
 
