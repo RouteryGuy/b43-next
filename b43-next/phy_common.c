@@ -442,8 +442,9 @@ void b43_phy_take_out_of_reset(struct b43_wldev *dev)
 	}
 }
 
-static int b43_switch_channel_ac(struct b43_wldev *dev,
-				 unsigned int new_channel)
+/* The channel cookie written by the PHY itself, as part of its switch */
+static int b43_switch_channel_own_cookie(struct b43_wldev *dev,
+					 unsigned int new_channel)
 {
 	int err;
 
@@ -460,12 +461,15 @@ int b43_switch_channel(struct b43_wldev *dev, unsigned int new_channel)
 	u16 channelcookie, savedcookie;
 	int err;
 
-	/* The AC microcode's cookie is the chanspec, which the PHY writes
-	 * itself as part of its channel switch. */
-	if (phy->type == B43_PHYTYPE_AC)
-		return b43_switch_channel_ac(dev, new_channel);
-
 	dev->rx_ht_valid = false;
+
+	/*
+	 * The AC microcode's cookie is the chanspec; the LCN40-PHY's stock
+	 * driver writes the channel, unread, with the HT clock forced
+	 * around the whole switch. Both PHYs write it themselves.
+	 */
+	if (phy->type == B43_PHYTYPE_AC || phy->type == B43_PHYTYPE_LCN40)
+		return b43_switch_channel_own_cookie(dev, new_channel);
 
 	/* First we set the channel radio code to prevent the
 	 * firmware from sending ghost packets.

@@ -1957,6 +1957,7 @@ static int b43_phy_lcn40_op_init(struct b43_wldev *dev)
 		return err;
 	b43_phy_lcn40_periodic_cal(dev);
 	b43_phy_lcn40_init_end(dev);
+	dev->phy.lcn40->init_done = true;
 	return 0;
 }
 
@@ -2045,6 +2046,11 @@ static int b43_phy_lcn40_op_switch_channel(struct b43_wldev *dev,
 	if (b43_current_band(dev->wl) != NL80211_BAND_2GHZ ||
 	    channel->hw_value != new_channel)
 		return -EINVAL;
+
+	/* channel_calibrate releases the clock */
+	if (dev->phy.lcn40->init_done)
+		bcmn_core_set_clockmode(dev->dev->bdev, BCMN_CLKMODE_FAST);
+	b43_shm_write16(dev, B43_SHM_SHARED, B43_SHM_SH_CHAN, new_channel);
 	return b43_phy_lcn40_set_channel(dev, channel);
 }
 
@@ -2149,7 +2155,8 @@ static void b43_phy_lcn40_op_adjust_txpower(struct b43_wldev *dev)
 
 /*
  * After every channel switch wl writes back the calibration, sets the RX
- * path up again and writes the TX power, changed or not
+ * path up again and writes the TX power, changed or not, then releases the
+ * HT clock the switch forced
  */
 static void b43_phy_lcn40_op_channel_calibrate(struct b43_wldev *dev,
 					       bool cac_done)
@@ -2158,6 +2165,7 @@ static void b43_phy_lcn40_op_channel_calibrate(struct b43_wldev *dev,
 	b43_phy_lcn40_rx_setup(dev);
 	b43_phy_lcn40_op_recalc_txpower(dev, true);
 	b43_phy_lcn40_op_adjust_txpower(dev);
+	bcmn_core_set_clockmode(dev->dev->bdev, BCMN_CLKMODE_DYNAMIC);
 	b43_mac_enable(dev);
 }
 

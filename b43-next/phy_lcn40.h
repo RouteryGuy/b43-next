@@ -25,6 +25,8 @@ struct b43_phy_lcn40 {
 	/* The hardware control's target and the rates' offsets from it, qdBm */
 	u8 tx_pwr_target;
 	s8 tx_pwr_offset[20];
+	/* Past the init, whose switch has the HT clock held by the core reset */
+	bool init_done;
 };
 
 #define B43_LCN40_SENSE(i)	(0x476 + (i) + ((i) >= 2))

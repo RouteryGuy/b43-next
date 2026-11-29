@@ -3664,6 +3664,15 @@ static void b43_chip_init_mac(struct b43_wldev *dev)
 	}
 }
 
+/*
+ * Whether the PHY's init tunes the channel itself and its stock driver goes
+ * from there to the up without another switch: the LCN40-PHY's
+ */
+static bool b43_phy_init_tunes(struct b43_wldev *dev)
+{
+	return dev->phy.type == B43_PHYTYPE_LCN40;
+}
+
 /* Turn the Analog on and initialize the PHY, then the antenna defaults. */
 static int b43_phy_bringup(struct b43_wldev *dev)
 {
@@ -3674,6 +3683,8 @@ static int b43_phy_bringup(struct b43_wldev *dev)
 	err = b43_phy_init(dev);
 	if (err)
 		return err;
+	if (b43_phy_init_tunes(dev))
+		dev->tuned_chandef = *phy->chandef;
 
 	/* Disable Interference Mitigation. */
 	if (phy->ops->interf_mitigation)
@@ -5481,6 +5492,7 @@ static int b43_op_config(struct ieee80211_hw *hw, int radio_idx, u32 changed)
 	struct ieee80211_conf *conf = &hw->conf;
 	bool ac = phy->type == B43_PHYTYPE_AC;
 	bool recycles = b43_phy_recycles(dev);
+	bool tracks = recycles || b43_phy_init_tunes(dev);
 	bool cac_was = dev->cac_pending;
 	bool retune = true;
 	bool switched = false;
@@ -5515,7 +5527,7 @@ static int b43_op_config(struct ieee80211_hw *hw, int radio_idx, u32 changed)
 		 * b43_op_bss_info_changed(), and the release in between leaves
 		 * it as it is.
 		 */
-		if (recycles)
+		if (tracks)
 			retune = b43_retune_needed(dev, &conf->chandef);
 		if (ac) {
 			bool cac = b43_ac_cac_needed(wl, conf);
@@ -5545,7 +5557,7 @@ static int b43_op_config(struct ieee80211_hw *hw, int radio_idx, u32 changed)
 				b43_switch_channel(dev, phy->channel);
 			}
 			switched = true;
-			if (recycles)
+			if (tracks)
 				dev->tuned_chandef = conf->chandef;
 			if (ac)
 				b43_txbf_update_slots(dev);

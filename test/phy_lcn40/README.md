@@ -71,7 +71,9 @@ frequency that give the values of all 14 channels; what else the tune writes
 per channel is a table from the capture. After the tune, its frame count and
 `b43_mac_enable()`'s place in `b43_op_config()`, wl writes back the
 calibration's results, sets the RX path up as at the init's end and makes
-the TX power check, which b43 makes in `channel_calibrate`.
+the TX power check, which b43 makes in `channel_calibrate`. Around it wl
+forces the HT clock before it writes the channel and releases it before the
+MAC's enable, which `../integration/hp2230.sh` scores.
 
 Of the capture's 312 switches after the init, all those before its first
 periodic calibration (#452224) are at 100% or 99.80%: in the latter wl's

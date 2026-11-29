@@ -75,6 +75,11 @@ void b43_mac_phy_clock_set(struct b43_wldev *dev, bool on)
 {
 	lcn_core("b43_mac_phy_clock_set");
 }
+void bcmn_core_set_clockmode(struct bcmn_device *core,
+			     enum bcmn_clkmode clkmode)
+{
+	lcn_core("bcmn_core_set_clockmode");
+}
 void b43_dummy_transmission(struct b43_wldev *dev, bool ofdm, bool pa_on)
 {
 	lcn_core("b43_dummy_transmission");
