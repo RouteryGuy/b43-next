@@ -129,6 +129,18 @@ static unsigned int b43_cck_rate_idx(u8 rate)
 	return 0;
 }
 
+/*
+ * brcmsmac's LCN-PHY RSSI: the JSSI of PHY RX status 1 plus the offset of
+ * the gain index in bits 10-15 of status 2; the indices past the table are
+ * 0, as its last ones. The LCN-PHY's microcode (832.110) takes the same two
+ * fields for its own samples; the LCN40-PHY's (832.127, 986.137) leaves them
+ * in the RX header as the PHY gives them.
+ */
+static const s8 b43_lcn_rssi_gain_offset[] = {
+	8, 8, 8, 8, 8, 8, 8, 9, 10, 8, 8, 7, 7, 1, 2, 2, 2, 2, 2,
+	2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 0, 0, 0, 0,
+};
+
 /* Extract the bitrate index out of a CCK PLCP header. */
 static int b43_plcp_get_bitrate_idx_cck(struct b43_plcp_hdr6 *plcp)
 {
@@ -2141,10 +2153,22 @@ void b43_rx(struct b43_wldev *dev, struct sk_buff *skb, const void *_rxhdr)
 			status.chain_signal[1] = rxhdr->power1;
 		}
 		break;
-	case B43_PHYTYPE_LCN40:
-		/* Where the microcode puts the power is not known */
-		status.flag |= RX_FLAG_NO_SIGNAL_VAL;
+	case B43_PHYTYPE_LCN:
+	case B43_PHYTYPE_LCN40: {
+		u8 gidx = le16_to_cpu(rxhdr->phy_status2) >> 10;
+		int rssi = (s8)rxhdr->jssi;
+
+		if (!(macstat & B43_RX_MAC_RXST_VALID)) {
+			status.flag |= RX_FLAG_NO_SIGNAL_VAL;
+			break;
+		}
+		if (gidx < ARRAY_SIZE(b43_lcn_rssi_gain_offset))
+			rssi += b43_lcn_rssi_gain_offset[gidx];
+		if (rssi > -46 && gidx > 18)
+			rssi += 7;
+		status.signal = rssi + 2;
 		break;
+	}
 	case B43_PHYTYPE_B:
 	case B43_PHYTYPE_G:
 	case B43_PHYTYPE_LP:
