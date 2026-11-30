@@ -1943,14 +1943,35 @@ static void b43_phy_lcn40_periodic_cal(struct b43_wldev *dev)
 	b43_phy_lcn40_papd_cal(dev);
 }
 
+/* The fields of 0x5e0-0x5e8 the RX gains' setup sets, at 20 and at 40 MHz */
+static const struct {
+	u16 reg;
+	u16 mask[2];
+	u16 set[2];
+} b43_lcn40_rx_gains[] = {
+	{ 0x5e0, { 0x61d, 0x61d }, { 0x610, 0x610 } },
+	{ 0x5e1, { 0x3b00, 0x3b00 }, { 0x2000, 0x2000 } },
+	{ 0x5e2, { 0xe05, 0xe05 }, { 0xa05, 0xa04 } },
+	{ 0x5e3, { 0x1e, 0x31f }, { 0x10, 0x212 } },
+	{ 0x5e4, { 0x7, 0x7 }, { 0x4, 0x4 } },
+	{ 0x5e5, { 0x1a, 0x1a }, { 0xa, 0x2 } },
+	{ 0x5e6, { 0xa, 0xf0a }, { 0xa, 0xa0a } },
+	{ 0x5e7, { 0xfff, 0xfff }, { 0x50a, 0x40f } },
+	{ 0x5e8, { 0xf1e, 0xf9e }, { 0xa14, 0x78a } },
+};
+
 /*
  * What wl sets after its calibrations, mostly the RX path's gains, from this
- * board on channel 1 alone: what of it depends on the channel, the board or
- * the temperature is not known. 0xa57's high byte takes the watchdog's
- * adjustment, its low byte waits for the watchdog's next write.
+ * board on channels 1 and 3 at 20 MHz and 3 and 9 at 40: what of it depends
+ * on the channel, the board or the temperature is not known. 0xa57's high
+ * byte takes the watchdog's adjustment, its low byte waits for the
+ * watchdog's next write.
  */
 static void b43_phy_lcn40_rx_gain_setup(struct b43_wldev *dev)
 {
+	bool bw40 = b43_is_40mhz(dev);
+	int i;
+
 	b43_phy_maskset(dev, 0x420, ~0x1b, 0x0b);
 	b43_radio_2065_mod(dev, 0x050, 0x602, 0x202);
 	b43_radio_write(dev, 0x051, 0x36e2);
@@ -1959,23 +1980,19 @@ static void b43_phy_lcn40_rx_gain_setup(struct b43_wldev *dev)
 	b43_phy_lcn40_rewrite(dev, 0xa32);
 	b43_phy_mask(dev, 0x50a, ~0x1);
 	b43_phy_set(dev, 0x463, 0x4600);
-	b43_phy_mask(dev, 0xa58, ~0x140);
+	if (!bw40)
+		b43_phy_mask(dev, 0xa58, ~0x140);
 	b43_phy_set(dev, 0x42f, 0x8);
 	b43_phy_set(dev, 0x5fa, 0x2);
-	b43_phy_write(dev, 0x41f, 0x3f);
+	b43_phy_write(dev, 0x41f, bw40 ? 0x2d : 0x3f);
 	b43_phy_mask(dev, 0x5ed, ~0x2000);
 	b43_radio_write(dev, 0x02b, 0x51f1);
 	b43_phy_mask(dev, 0x5e9, ~0xa);
 	b43_phy_lcn40_rewrite(dev, 0x5ea);
-	b43_phy_maskset(dev, 0x5e0, ~0x61d, 0x610);
-	b43_phy_maskset(dev, 0x5e1, ~0x3b00, 0x2000);
-	b43_phy_maskset(dev, 0x5e2, ~0xe05, 0xa05);
-	b43_phy_maskset(dev, 0x5e3, ~0x1e, 0x10);
-	b43_phy_maskset(dev, 0x5e4, ~0x7, 0x4);
-	b43_phy_maskset(dev, 0x5e5, ~0x1a, 0xa);
-	b43_phy_set(dev, 0x5e6, 0xa);
-	b43_phy_maskset(dev, 0x5e7, ~0xfff, 0x50a);
-	b43_phy_maskset(dev, 0x5e8, ~0xf1e, 0xa14);
+	for (i = 0; i < ARRAY_SIZE(b43_lcn40_rx_gains); i++)
+		b43_phy_maskset(dev, b43_lcn40_rx_gains[i].reg,
+				~b43_lcn40_rx_gains[i].mask[bw40],
+				b43_lcn40_rx_gains[i].set[bw40]);
 	b43_phy_set(dev, 0x5e9, 0xa);
 	b43_phy_lcn40_rewrite(dev, 0x573);
 	b43_phy_maskset(dev, 0x572, ~0xe0, 0x60);
