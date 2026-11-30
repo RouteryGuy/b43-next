@@ -58,10 +58,17 @@ power check of mac80211's first config: the control off, the rates' offsets
 at 0x340 and the 64 values at 0x80 (0, then -12), the target 0x24 in 0x4a7,
 the control back on with them (#37910-#38507).
 
-The rates' offsets are the LCN-PHY's, from the SROM's rev 9 rates and its
-CCK offset, at wl's target of 36 qdBm, under limits per channel that give
-the offsets wl writes on every channel of its scans: wl's locale for ccode
-XT, measured as the LCN-PHY's for the CQ57.
+The rates' offsets are the LCN-PHY's, from the SROM's rev 9 rates, at wl's
+target of 36 qdBm, under limits per channel that give the offsets wl writes
+on every channel of its scans: wl's locale for ccode XT, measured as the
+LCN-PHY's for the CQ57. Of the SROM, as pmap's changes of its words show
+(2026-11-30): the CCK power offset goes to 0x4d0 at the idle TSSI estimate,
+not to the CCK rates' offsets, whose 22 over their power no word moves; the
+target stays within what the PA's curve reaches, from TSSI 125 to TSSI 7.
+b43 does not follow what moves with a ccode or a regrev other than XT and 5
+(the rates' offsets), a `maxp2ga0` of 0x80 or more (the same), a
+`tssipos2g` of 1 (the whole TSSI setup), an `aa2g` other than 3 (0x44d and
+0x471) and `swctrlmap_2g`'s bytes (the switch table and 0x4e2).
 
 Each channel's first switch of wl's scans, flow `switch` after the init's
 (`LCN_PRIME`), from wl's write of the channel to the SHM to the op before
