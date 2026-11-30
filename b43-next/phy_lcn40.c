@@ -2304,8 +2304,26 @@ static const struct b43_ppr_locale b43_lcn40_locale_cck[] = {
 #define B43_LCN40_TX_PWR_TARGET		36
 
 /*
+ * wl's target within what the PA's curve reaches: from the power of TSSI 125
+ * rounded up to that of TSSI 7 rounded down, in their half units, when the
+ * curve falls between them
+ */
+static u8 b43_phy_lcn40_reachable_target(struct b43_wldev *dev, int target)
+{
+	const struct ssbn_sprom *sprom = dev->dev->bus_sprom;
+	s32 b0 = (s16)sprom->pa0b0, b1 = (s16)sprom->pa0b1;
+	s32 a1 = (s16)sprom->pa0b2;
+	s32 lo = (b43_lcn_tssi2dbm(125, a1, b0, b1) + 1) / 2;
+	s32 hi = b43_lcn_tssi2dbm(7, a1, b0, b1) / 2;
+
+	if (lo <= hi)
+		target = clamp_t(s32, target, lo, hi);
+	return target;
+}
+
+/*
  * The LCN-PHY's offsets from the SROM's rev 9 rates, at wl's fixed target,
- * the CCK rates without the backoff
+ * the CCK rates without the backoff; then the target within the PA's reach
  */
 static enum b43_txpwr_result
 b43_phy_lcn40_op_recalc_txpower(struct b43_wldev *dev, bool ignore_tssi)
@@ -2348,6 +2366,8 @@ b43_phy_lcn40_op_recalc_txpower(struct b43_wldev *dev, bool ignore_tssi)
 	for (i = 0; i < 8; i++)
 		offset[B43_PPR_CCK_RATES + B43_PPR_OFDM_RATES + i] = target -
 			b43_ppr_get_mcs(&ppr, B43_PPR_BW_20, B43_PPR_SISO, i);
+
+	target = b43_phy_lcn40_reachable_target(dev, target);
 
 	b43_cal_begin(dev, B43_CAL_TXPWR);
 	if (b43_cal_on(dev)) {
