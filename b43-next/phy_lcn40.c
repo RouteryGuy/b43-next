@@ -850,28 +850,6 @@ static const u16 b43_lcn40_tx_filter_regs[3][16] = {
 	  0x797, 0x798, 0x799, 0x792, 0x793, 0x808, 0x809, 0x810 },
 };
 
-/* wl's coefficients, none of brcmsmac's LCN-PHY's types */
-static const u16 b43_lcn40_tx_filter_cck[2][16] = {
-	{ 1, 360, 1884, 149, 1874, 149, 752, 1720,
-	  205, 1884, 205, 767, 1760, 256, 273, 256 },
-	/* Channel 14 */
-	{ 1, 319, 1817, 490, 0, 490, 699, 1678,
-	  324, 0, 324, 754, 1760, 114, 0, 114 },
-};
-
-static const u16 b43_lcn40_tx_filter_ofdm[2][16] = {
-	{ 0, 375, 0xff16, 37, 76, 37, 799, 0xfe74,
-	  32, 20, 32, 748, 0xfef2, 128, 0xffe2, 128 },
-	{ 0, 151, 0, 256, 256, 0, 0, 0,
-	  256, 0, 0, 566, 0xfeb7, 128, 256, 128 },
-};
-
-/* The OFDM filter's coefficients around the TX I/Q-LO calibration */
-static const u16 b43_lcn40_tx_filter_iqcal[16] = {
-	0, 0xa2, 0, 0x100, 0x100, 0, 0, 0,
-	0x1ff, 0, 0, 0x278, 0xfea0, 0x100, 0x1ff, 0x100,
-};
-
 static void b43_phy_lcn40_load_tx_filter(struct b43_wldev *dev,
 					 const u16 *regs, const u16 *coeffs)
 {
@@ -1068,11 +1046,11 @@ static int b43_phy_lcn40_set_channel(struct b43_wldev *dev,
 	b43_phy_lcn40_chan_setup(dev, ci);
 
 	b43_phy_lcn40_load_tx_filter(dev, b43_lcn40_tx_filter_regs[0],
-				     b43_lcn40_tx_filter_cck[ch == 14]);
+				     b43_lcn40tab_tx_filter_cck[ch == 14]);
 	b43_phy_lcn40_load_tx_filter(dev, b43_lcn40_tx_filter_regs[1],
-				     b43_lcn40_tx_filter_ofdm[0]);
+				     b43_lcn40tab_tx_filter_ofdm[0]);
 	b43_phy_lcn40_load_tx_filter(dev, b43_lcn40_tx_filter_regs[2],
-				     b43_lcn40_tx_filter_ofdm[1]);
+				     b43_lcn40tab_tx_filter_ofdm[1]);
 
 	b43_phy_lcn40_set_channel_tweaks(dev, freq, ci);
 	b43_phy_lcn40_chan_rf_setup(dev);
@@ -1367,7 +1345,7 @@ static void b43_phy_lcn40_txpwrtbl_iqlo_cal(struct b43_wldev *dev)
 	save_682 = b43_phy_read(dev, 0x682);
 	b43_phy_write(dev, 0x682, save_682 | 0x1ff);
 	b43_phy_lcn40_load_tx_filter(dev, b43_lcn40_tx_filter_regs[1],
-				     b43_lcn40_tx_filter_iqcal);
+				     b43_lcn40tab_tx_filter_iqcal);
 
 	b43_phy_lcn40_tx_iqlo_cal(dev);
 	b43_phy_lcn40_get_radio_loft(dev, lcn40->loft);
@@ -1391,7 +1369,7 @@ static void b43_phy_lcn40_txpwrtbl_iqlo_cal(struct b43_wldev *dev)
 		b43_phy_lcn40_set_tx_pwr_by_index(dev, save_idx);
 	b43_phy_write(dev, 0x682, save_682);
 	b43_phy_lcn40_load_tx_filter(dev, b43_lcn40_tx_filter_regs[1],
-				     b43_lcn40_tx_filter_ofdm[0]);
+				     b43_lcn40tab_tx_filter_ofdm[0]);
 }
 
 static void b43_phy_lcn40_papd_comp(struct b43_wldev *dev, bool enable)
@@ -1554,11 +1532,6 @@ static const u16 b43_lcn40_papd_cal_regs[] = {
 	0x671, 0x673, 0x674, 0x675, 0x679, 0x676, 0x6da,
 };
 
-static const u16 b43_lcn40_tx_filter_papd[16] = {
-	0, 0x18a, 0xff16, 0x1d, 0x3a, 0x1d, 0x320, 0xfe76,
-	0x18, 0x30, 0x18, 0x344, 0xfea0, 0x26, 0x4c, 0x26,
-};
-
 /* The 2065's loopback for the PAPD engine */
 static void b43_radio_2065_papd_loopback(struct b43_wldev *dev)
 {
@@ -1657,7 +1630,7 @@ static void b43_phy_lcn40_papd_round(struct b43_wldev *dev, u8 index,
 					      b43_lcn40_tx_filter_regs[1][i]);
 	save_911 = b43_phy_read(dev, 0x911);
 	b43_phy_lcn40_load_tx_filter(dev, b43_lcn40_tx_filter_regs[1],
-				     b43_lcn40_tx_filter_papd);
+				     b43_lcn40tab_tx_filter_papd);
 	for (i = 0; i < ARRAY_SIZE(b43_lcn40_papd_phy_regs); i++)
 		save_phy[i] = b43_phy_read(dev, b43_lcn40_papd_phy_regs[i]);
 	for (i = 0; i < ARRAY_SIZE(b43_lcn40_papd_radio_regs); i++)

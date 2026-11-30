@@ -288,6 +288,34 @@ static const u16 b43_lcn40tab_sw_ctl[] = {
 	0x0000, 0x0000, 0x0000, 0x0000,
 };
 
+/* wl's coefficients, none of brcmsmac's LCN-PHY's types */
+const u16 b43_lcn40tab_tx_filter_cck[2][16] = {
+	{ 1, 360, 1884, 149, 1874, 149, 752, 1720,
+	  205, 1884, 205, 767, 1760, 256, 273, 256 },
+	/* Channel 14 */
+	{ 1, 319, 1817, 490, 0, 490, 699, 1678,
+	  324, 0, 324, 754, 1760, 114, 0, 114 },
+};
+
+const u16 b43_lcn40tab_tx_filter_ofdm[2][16] = {
+	{ 0, 375, 0xff16, 37, 76, 37, 799, 0xfe74,
+	  32, 20, 32, 748, 0xfef2, 128, 0xffe2, 128 },
+	{ 0, 151, 0, 256, 256, 0, 0, 0,
+	  256, 0, 0, 566, 0xfeb7, 128, 256, 128 },
+};
+
+/* The OFDM filter's coefficients around the TX I/Q-LO calibration */
+const u16 b43_lcn40tab_tx_filter_iqcal[16] = {
+	0, 0xa2, 0, 0x100, 0x100, 0, 0, 0,
+	0x1ff, 0, 0, 0x278, 0xfea0, 0x100, 0x1ff, 0x100,
+};
+
+/* The OFDM filter's coefficients around the PAPD calibration */
+const u16 b43_lcn40tab_tx_filter_papd[16] = {
+	0, 0x18a, 0xff16, 0x1d, 0x3a, 0x1d, 0x320, 0xfe76,
+	0x18, 0x30, 0x18, 0x344, 0xfea0, 0x26, 0x4c, 0x26,
+};
+
 #define lcn40tab_upload(dev, offset, data) \
 	b43_lcntab_write_bulk(dev, offset, ARRAY_SIZE(data), data)
 
