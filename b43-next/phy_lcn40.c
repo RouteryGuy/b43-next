@@ -290,7 +290,10 @@ static void b43_phy_lcn40_set_tx_pwr_by_index(struct b43_wldev *dev, u8 index)
 	b43_phy_mask(dev, 0x574, ~0x2000);
 }
 
-/* As the LCN-PHY's, with 0x4a5's 9-bit delay */
+/*
+ * As the LCN-PHY's, with 0x4a5's 9-bit delay. Both captures give the floor:
+ * 1600 at 20 MHz, 1688 at 40.
+ */
 static u16 b43_phy_lcn40_rfseq_tbl_adc_pwrup(struct b43_wldev *dev)
 {
 	u16 n1, n2, n3, n4, n5, n6, n;
@@ -303,7 +306,7 @@ static u16 b43_phy_lcn40_rfseq_tbl_adc_pwrup(struct b43_wldev *dev)
 	n6 = 1 << ((b43_phy_read(dev, 0x4a2) >> 8) & 0x7);
 	n = 2 * (n1 + n2 + n3 + n4 + 2 * (n5 + n6)) + 80;
 
-	return max_t(u16, n, 1600);
+	return max_t(u16, n, b43_is_40mhz(dev) ? 1688 : 1600);
 }
 
 /*
@@ -335,6 +338,7 @@ static void b43_phy_lcn40_pwrctrl_rssiparams(struct b43_wldev *dev)
  */
 static void b43_phy_lcn40_tssi_setup(struct b43_wldev *dev)
 {
+	bool bw40 = b43_is_40mhz(dev);
 	u32 ramp[128];
 	int i;
 
@@ -353,8 +357,8 @@ static void b43_phy_lcn40_tssi_setup(struct b43_wldev *dev)
 	b43_phy_set(dev, 0x4a4, 0x8000);
 	b43_phy_mask(dev, 0x4d0, ~0x20);
 	b43_phy_mask(dev, 0x4a4, ~0x1ff);
-	b43_phy_maskset(dev, 0x4a5, ~0x1ff, 300);
-	b43_phy_set(dev, 0x4a5, 0x2000);
+	b43_phy_maskset(dev, 0x4a5, ~0x1ff, bw40 ? 500 : 300);
+	b43_phy_set(dev, 0x4a5, bw40 ? 0x4000 : 0x2000);
 	b43_phy_mask(dev, 0x4a5, ~0x1000);
 	b43_phy_maskset(dev, 0x40d, ~0xff, 64);
 	b43_phy_maskset(dev, 0x40d, ~0x7000, 0x4000);
@@ -1085,22 +1089,27 @@ static int b43_phy_lcn40_set_channel(struct b43_wldev *dev)
 
 /*
  * The LCN-PHY's tone of the I/Q calibration, with wl's setup of the sense
- * registers and 0x49c's bit 0 around it
+ * registers and 0x49c's bit 0 around it. At 40 MHz the samples are at
+ * 80 MHz: wl loads table 0x15 with every fifth of them and, with 0x63f's
+ * bit 5 and their count in 0x642's high byte, table 0x1b with them all.
  */
 static void b43_phy_lcn40_start_tx_tone(struct b43_wldev *dev, s32 freq,
 					u16 max)
 {
-	u32 samples[64];
+	bool bw40 = b43_is_40mhz(dev);
+	u32 samples[64], play[64];
 	u16 n;
 	int i;
 
 	b43_phy_lcn40_sense_setup(dev);
 	b43_phy_set(dev, 0x49c, 0x1);
 	b43_phy_lcn40_deaf_mode(dev, true);
-	n = b43_lcn_tone_samples(freq, max, true, samples);
+	n = b43_lcn_tone_samples(freq, max, true, bw40 ? 80 : 40, samples);
+	for (i = 0; i < n; i++)
+		play[i] = samples[bw40 ? 5 * i % n : i];
 	b43_phy_mask(dev, 0x6d6, ~0x3);
 	b43_phy_set(dev, 0x6da, 0x8);
-	b43_lcntab_write_bulk(dev, B43_LCNTAB32(0x15, 0), n, samples);
+	b43_lcntab_write_bulk(dev, B43_LCNTAB32(0x15, 0), n, play);
 
 	b43_phy_set(dev, 0x6da, 0x8080);
 	b43_phy_maskset(dev, 0x642, ~0x7f, n - 1);
@@ -1110,6 +1119,12 @@ static void b43_phy_lcn40_start_tx_tone(struct b43_wldev *dev, s32 freq,
 	/* The play's status, which wl reads at once */
 	for (i = 0; i < 100 && !(b43_phy_read(dev, 0x644) & 0x2); i++)
 		udelay(10);
+
+	if (bw40) {
+		b43_phy_set(dev, 0x63f, 0x20);
+		b43_phy_maskset(dev, 0x642, ~0x7f00, (n - 1) << 8);
+		b43_lcntab_write_bulk(dev, B43_LCNTAB32(0x1b, 0), n, samples);
+	}
 }
 
 /* As the LCN-PHY's; the play outside the I/Q calibration is not in the capture */
@@ -1127,6 +1142,8 @@ static void b43_phy_lcn40_stop_tx_tone(struct b43_wldev *dev)
 	b43_phy_mask(dev, 0x6da, ~0x80);
 	b43_phy_lcn40_deaf_mode(dev, false);
 	b43_phy_mask(dev, 0x49c, ~0x1);
+	if (b43_is_40mhz(dev))
+		b43_phy_mask(dev, 0x63f, ~0x20);
 }
 
 /* The radio registers the TX I/Q-LO calibration's loopback saves */
@@ -1475,11 +1492,20 @@ static bool b43_phy_lcn40_papd_run(struct b43_wldev *dev, bool measure,
 	b43_phy_write(dev, 0x687, 0x60);
 	b43_phy_write(dev, 0x640, full ? 0x112f : 0x207);
 	b43_phy_write(dev, 0x677, 0);
-	b43_lcntab_write_bulk(dev, B43_LCNTAB32(21, 0),
-			      ARRAY_SIZE(b43_lcntab_papd_samples),
-			      b43_lcntab_papd_samples);
-	b43_phy_write(dev, 0x642, 0x7);
-	b43_phy_write(dev, 0x67b, 0x3e8);
+	if (b43_is_40mhz(dev)) {
+		b43_lcntab_write_bulk(dev, B43_LCNTAB32(21, 0),
+				      ARRAY_SIZE(b43_lcn40tab_papd_samples_40mhz),
+				      b43_lcn40tab_papd_samples_40mhz);
+		b43_phy_write(dev, 0x642,
+			      ARRAY_SIZE(b43_lcn40tab_papd_samples_40mhz) - 1);
+		b43_phy_write(dev, 0x67b, 1400);
+	} else {
+		b43_lcntab_write_bulk(dev, B43_LCNTAB32(21, 0),
+				      ARRAY_SIZE(b43_lcntab_papd_samples),
+				      b43_lcntab_papd_samples);
+		b43_phy_write(dev, 0x642, ARRAY_SIZE(b43_lcntab_papd_samples) - 1);
+		b43_phy_write(dev, 0x67b, 1000);
+	}
 	b43_phy_write(dev, 0x67c, full ? 0x40cd : 0x47cf);
 	b43_phy_write(dev, 0x67d, 0);
 	b43_phy_lcn40_set_bbmult(dev, 0);
@@ -1634,6 +1660,7 @@ static void b43_phy_lcn40_papd_round(struct b43_wldev *dev, u8 index,
 	u16 save_rf[ARRAY_SIZE(b43_lcn40_papd_radio_regs)];
 	u16 save_filter[16], save_911, save_4d7, valid[4];
 	struct b43_phy_lcn40 *lcn40 = dev->phy.lcn40;
+	bool bw40 = b43_is_40mhz(dev);
 	struct lcn40_tx_gains gains;
 	u32 v;
 	u64 bits;
@@ -1665,7 +1692,7 @@ static void b43_phy_lcn40_papd_round(struct b43_wldev *dev, u8 index,
 	b43_phy_set(dev, 0x49c, 0x1);
 	b43_phy_lcn40_rewrite(dev, 0x576);
 	b43_phy_set(dev, 0x577, 0x400);
-	b43_phy_lcn40_rewrite(dev, 0x44d);
+	b43_phy_mask(dev, 0x44d, ~0x4);
 	b43_phy_set(dev, 0x44c, 0x1004);
 	b43_phy_set(dev, 0x44d, 0x2);
 	b43_phy_set(dev, 0x44c, 0x2);
@@ -1708,8 +1735,10 @@ static void b43_phy_lcn40_papd_round(struct b43_wldev *dev, u8 index,
 	b43_phy_set(dev, 0x440, 0x1);
 	b43_phy_mask(dev, 0x440, ~0x1);
 	b43_phy_set(dev, 0x6da, 0x8000);
-	b43_phy_set(dev, 0x49c, 0x1);
-	udelay(10);
+	if (!bw40) {
+		b43_phy_set(dev, 0x49c, 0x1);
+		udelay(10);
+	}
 
 	k = b43_phy_lcn40_papd_gain_search(dev);
 	b43_phy_lcn40_papd_rx_gain(dev, false, 0, k << 9, 0);
@@ -1767,6 +1796,15 @@ static void b43_phy_lcn40_papd_round(struct b43_wldev *dev, u8 index,
  */
 #define B43_LCN40_PAPD_LAST_PWR		(179 * 179)
 
+/*
+ * At 40 MHz, twice that: the powers of the two 40 MHz captures put it in
+ * (57187, 68660]
+ */
+static s32 b43_phy_lcn40_papd_aim(struct b43_wldev *dev)
+{
+	return B43_LCN40_PAPD_LAST_PWR * (b43_is_40mhz(dev) ? 2 : 1);
+}
+
 /* A whole calibration at index, the power of its table's last entry */
 static s32 b43_phy_lcn40_papd_try(struct b43_wldev *dev, u8 index, bool full)
 {
@@ -1778,7 +1816,7 @@ static s32 b43_phy_lcn40_papd_try(struct b43_wldev *dev, u8 index, bool full)
 	i = sign_extend32(last >> 12, 11);
 	q = sign_extend32(last, 11);
 	b43_cal_report(dev, LCN40_CAL_PAPD_LAST, index, i, q,
-		       i * i + q * q >= B43_LCN40_PAPD_LAST_PWR);
+		       i * i + q * q >= b43_phy_lcn40_papd_aim(dev));
 	return i * i + q * q;
 }
 
@@ -1786,16 +1824,17 @@ static s32 b43_phy_lcn40_papd_try(struct b43_wldev *dev, u8 index, bool full)
  * wl's search of the TX index for the PAPD, each step a whole calibration,
  * the last one the full one: from half the index the hardware control was
  * at, up by 3 while the last entry's power stays at its aim or above, then
- * the nearer to the aim of the last two, up by 1 the same way and again the
- * nearer; then the control back on. That it starts at half the index is
- * from the one capture.
+ * the nearer to the aim of the last two, at 20 MHz up by 1 the same way and
+ * again the nearer; then the control back on. That it starts at half the
+ * index is from the captures.
  */
 static void b43_phy_lcn40_papd_cal(struct b43_wldev *dev)
 {
 	static const u8 steps[] = { 3, 1 };
 	struct b43_phy_lcn40 *lcn40 = dev->phy.lcn40;
+	int nsteps = b43_is_40mhz(dev) ? 1 : ARRAY_SIZE(steps);
+	s32 pwr, prev, aim = b43_phy_lcn40_papd_aim(dev);
 	u8 save_idx, index;
-	s32 pwr, prev;
 	int i;
 
 	b43_cal_begin(dev, B43_CAL_PAPD);
@@ -1807,21 +1846,17 @@ static void b43_phy_lcn40_papd_cal(struct b43_wldev *dev)
 
 	index = save_idx / 2;
 	pwr = b43_phy_lcn40_papd_try(dev, index, false);
-	for (i = 0; i < ARRAY_SIZE(steps); i++) {
+	for (i = 0; i < nsteps; i++) {
 		prev = pwr;
-		while (pwr >= B43_LCN40_PAPD_LAST_PWR &&
-		       index + steps[i] < 128) {
+		while (pwr >= aim && index + steps[i] < 128) {
 			prev = pwr;
 			index += steps[i];
 			pwr = b43_phy_lcn40_papd_try(dev, index, false);
 		}
 		if (index >= steps[i] &&
-		    !(pwr < B43_LCN40_PAPD_LAST_PWR &&
-		      prev >= B43_LCN40_PAPD_LAST_PWR &&
-		      prev + pwr >= 2 * B43_LCN40_PAPD_LAST_PWR))
+		    !(pwr < aim && prev >= aim && prev + pwr >= 2 * aim))
 			index -= steps[i];
-		pwr = b43_phy_lcn40_papd_try(dev, index,
-					     i == ARRAY_SIZE(steps) - 1);
+		pwr = b43_phy_lcn40_papd_try(dev, index, i == nsteps - 1);
 	}
 	b43_cal_report(dev, LCN40_CAL_PAPD_IDX, save_idx / 2, index);
 	b43_cal_report_values(dev, LCN40_CAL_PAPD, lcn40->papd_table,
@@ -1832,7 +1867,8 @@ static void b43_phy_lcn40_papd_cal(struct b43_wldev *dev)
 		       lcn40->papd_regs[5], lcn40->papd_regs[6]);
 
 	b43_phy_read_log(dev, 0x682);
-	b43_phy_maskset(dev, 0x682, ~0xfe, 0x7e);
+	/* One lower at 40 MHz, as wl's 0x7d and 0x7b of the same build */
+	b43_phy_maskset(dev, 0x682, ~0xfe, b43_is_40mhz(dev) ? 0x7c : 0x7e);
 	b43_phy_lcn40_set_tx_pwr_by_index(dev, save_idx);
 	b43_phy_lcn40_load_tssi_pwr(dev);
 	b43_phy_maskset(dev, 0x4a8, ~0xff, 0x10);

@@ -1212,7 +1212,7 @@ static void b43_phy_lcn_start_tx_tone(struct b43_wldev *dev, s32 freq,
 	u16 n;
 
 	b43_phy_lcn_deaf_mode(dev, true);
-	n = b43_lcn_tone_samples(freq, max, false, samples);
+	n = b43_lcn_tone_samples(freq, max, false, 40, samples);
 
 	b43_phy_mask(dev, 0x6d6, ~0x3);
 	b43_phy_set(dev, 0x6da, 0x8);

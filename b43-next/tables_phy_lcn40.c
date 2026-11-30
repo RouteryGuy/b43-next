@@ -300,6 +300,12 @@ const u16 b43_lcn40tab_tx_filter_40mhz[3][16] = {
 	  0x20, 0x14, 0x20, 0x2ec, 0xfef2, 0x51, 0xffed, 0x51 },
 };
 
+/* The PAPD engine's tone at 40 MHz: 3 turns in 16 samples, amplitude 500 */
+const u32 b43_lcn40tab_papd_samples_40mhz[16] = {
+	0x7d000, 0x2fdce, 0xa7962, 0x8cb41, 0x0020c, 0x73b41, 0x58962, 0xd05ce,
+	0x83000, 0xd0632, 0x58a9e, 0x738bf, 0x001f4, 0x8c8bf, 0xa7a9e, 0x2fe32,
+};
+
 /* The OFDM filter's coefficients around the TX I/Q-LO calibration */
 const u16 b43_lcn40tab_tx_filter_iqcal[16] = {
 	0, 0xa2, 0, 0x100, 0x100, 0, 0, 0,

@@ -40,19 +40,19 @@ static inline void b43_lcn_latch_tx_iir_filter(struct b43_wldev *dev)
 }
 
 /*
- * One period of a tone of @freq kHz and amplitude @max at 40 MHz, packed for
- * table 0x15: the number of samples. wl's LCN-PHY takes their angles in
+ * One period of a tone of @freq kHz and amplitude @max at @rate MHz, packed
+ * for table 0x15: the number of samples. wl's LCN-PHY takes their angles in
  * whole degrees, its LCN40-PHY keeps the fraction (@fine).
  */
 static inline u16 b43_lcn_tone_samples(s32 freq, u16 max, bool fine,
-				       u32 *samples)
+				       u16 rate, u32 *samples)
 {
-	s32 rot = b43_tone_rot(freq, 40);
+	s32 rot = b43_tone_rot(freq, rate);
 	u16 n, k;
 
 	for (k = 1; ; k++) {
-		n = 40000 * k / abs(freq);
-		if (n * abs(freq) == 40000 * k)
+		n = rate * 1000 * k / abs(freq);
+		if (n * abs(freq) == rate * 1000 * k)
 			break;
 	}
 	for (k = 0; k < n; k++)
