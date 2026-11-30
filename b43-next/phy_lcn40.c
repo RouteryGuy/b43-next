@@ -592,9 +592,9 @@ struct b43_radio_2065_rccal {
 /*
  * The RC calibration: three passes of the engine, as the 2057's and the
  * 2069's. After each, wl reads the status once more, then the code, the
- * status or both. What it reads 0x40 and the code for before the first pass
- * is not known, nor where the 3 it writes to 0x40 after the first comes from
- * (0xc before it on the HP 2230), written as wl's constant.
+ * status or both. After the first it writes 0x40 with the first pass's code
+ * less 4, whatever 0x40 was; of what it reads before the first pass and
+ * after that write it uses nothing.
  */
 static bool b43_radio_2065_rccal(struct b43_wldev *dev,
 				 struct b43_radio_2065_rccal *res)
@@ -647,7 +647,8 @@ static bool b43_radio_2065_rccal(struct b43_wldev *dev,
 				       res->code[i]);
 		}
 		if (!i) {
-			b43_radio_maskset(dev, 0x040, 0, 0x3);
+			b43_radio_maskset(dev, 0x040, 0,
+					  (((res->code[0] >> 8) & 0x1f) - 4) & 0x1f);
 			b43_radio_read_log(dev, R2065_RCCAL_CODE);
 		}
 		if (p->stat) {
@@ -667,9 +668,8 @@ static bool b43_radio_2065_rccal(struct b43_wldev *dev,
  * The filters' RC codes, three 5-bit fields in 0x933-0x936 and two in 0x937
  * as the LCN-PHY's default (brcmsmac's wlc_lcnphy_rc_cal()), but measured:
  * the first pass's code in bits 8-12 of the code register, the second's in
- * bits 0-4, unscaled as the N-PHY's from the 2057. Which field takes which
- * is fitted on the HP 2230's one calibration (7 and 8): a unit whose two
- * codes differ otherwise would confirm it.
+ * bits 0-4, unscaled as the N-PHY's from the 2057. The LPF's 0x53c and 0x53d
+ * are linear in the second code, as wl writes them for codes 8 to 29.
  */
 static void b43_phy_lcn40_set_rc_filters(struct b43_wldev *dev,
 					 const struct b43_radio_2065_rccal *rccal)
@@ -682,6 +682,8 @@ static void b43_phy_lcn40_set_rc_filters(struct b43_wldev *dev,
 	b43_phy_write(dev, 0x935, c1 << 10 | c0 << 5 | c0);
 	b43_phy_write(dev, 0x936, c1 << 10 | c1 << 5 | c1);
 	b43_phy_write(dev, 0x937, c0 << 5 | c0);
+	b43_phy_write(dev, 0x53c, (515 * c1 + 7714) >> 2);
+	b43_phy_write(dev, 0x53d, (515 * c1 + 11061) >> 1);
 }
 
 static void b43_radio_2065_init(struct b43_wldev *dev)
@@ -700,13 +702,6 @@ static void b43_radio_2065_init(struct b43_wldev *dev)
 
 	b43_radio_2065_rccal(dev, &rccal);
 	b43_phy_lcn40_set_rc_filters(dev, &rccal);
-	/*
-	 * The LPF's values, of the magnitude of the AC radio's RC counts. wl
-	 * reads no count: of the RC calibration only its codes, 7 and 8 here,
-	 * which these could still depend on.
-	 */
-	b43_phy_write(dev, 0x53c, 0x0b8e);
-	b43_phy_write(dev, 0x53d, 0x1da6);
 }
 
 /**************************************************
