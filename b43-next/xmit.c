@@ -43,6 +43,7 @@
 #include "phy_ac.h"
 #include "dma.h"
 #include "pio.h"
+#include <linux/bitfield.h>
 #include <linux/ktime.h>
 #include <linux/unaligned.h>
 
@@ -595,9 +596,14 @@ static u16 b43_generate_tx_phy_ctl1(struct b43_wldev *dev,
 
 	switch (r->enc) {
 	case B43_TX_CCK:
-		/* The LP-PHY's CCK rates add their index, as upstream b43. */
+		/* The LP-PHY's CCK rates add their index, as upstream b43; the
+		 * LCN40-PHY's put it in the modulation, as brcmsmac's LCN-PHY.
+		 */
 		if (phy->type == B43_PHYTYPE_LP)
 			control |= b43_cck_rate_idx(r->rate);
+		else if (phy->type == B43_PHYTYPE_LCN40)
+			control |= FIELD_PREP(B43_TXH_PHY1_MODUL,
+					      b43_cck_rate_idx(r->rate));
 		return control;
 	case B43_TX_OFDM:
 		return control | r->ofdm->phy_ctl1 | B43_TXH_PHY1_MODE_SISO;
@@ -1187,7 +1193,8 @@ static int b43_generate_txhdr_fw4(struct b43_wldev *dev,
 	u16 phy_ctl = 0;
 	bool fill_phy_ctl1 = (phy->type == B43_PHYTYPE_LP ||
 			      phy->type == B43_PHYTYPE_N ||
-			      phy->type == B43_PHYTYPE_HT);
+			      phy->type == B43_PHYTYPE_HT ||
+			      phy->type == B43_PHYTYPE_LCN40);
 	u8 extra_ft = 0;
 	struct b43_txhdr_ctl c;
 
