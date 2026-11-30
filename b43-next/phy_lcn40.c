@@ -1885,8 +1885,8 @@ static void b43_phy_lcn40_restore_cal(struct b43_wldev *dev)
 
 /*
  * wl's calibrations after the init's channel switch: as the LCN-PHY's
- * periodic calibration, deaf, the PLL's update requested with its control 0
- * rewritten as the LCN-PHY's tweaks do, a temperature sense, then the TX
+ * periodic calibration, deaf, the PLL's update requested with bits 2-23 of
+ * its control 0 written whatever they were, a temperature sense, then the TX
  * I/Q-LO calibration
  */
 static void b43_phy_lcn40_periodic_cal(struct b43_wldev *dev)
@@ -1895,7 +1895,7 @@ static void b43_phy_lcn40_periodic_cal(struct b43_wldev *dev)
 
 	b43_phy_read_log(dev, 0x4a4);
 	b43_phy_lcn40_deaf_mode(dev, true);
-	bcmn_chipco_pll_maskset(cc, 0, ~0, 0);
+	bcmn_chipco_pll_maskset(cc, 0, ~0x00fffffc, 0x000c1ff8);
 	bcmn_cc_set32(cc, BCMN_CC_PMU_CTL, 0x400);
 	b43_phy_lcn40_temp_sense(dev);
 	b43_phy_lcn40_txpwrtbl_iqlo_cal(dev);
