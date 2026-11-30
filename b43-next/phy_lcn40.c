@@ -1479,10 +1479,10 @@ static bool b43_phy_lcn40_papd_run(struct b43_wldev *dev, bool measure,
 /*
  * The window of the response's power the gain search keeps, fitted: wl's
  * answers to the capture's and to other responses put its ends in
- * (360.3, 366.0] and [508.1, 564.9)
+ * (360.8, 364.8] and [508.1, 514.8)
  */
 #define B43_LCN40_PAPD_PWR_MIN		(363 * 363)
-#define B43_LCN40_PAPD_PWR_MAX		(535 * 535)
+#define B43_LCN40_PAPD_PWR_MAX		(511 * 511)
 
 /*
  * wl's search of the RX gain on the power of the engine's response (0x6ba,
