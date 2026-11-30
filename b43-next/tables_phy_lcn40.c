@@ -407,7 +407,8 @@ void b43_phy_lcn40_tables_init(struct b43_wldev *dev)
 	lcn40tab_upload(dev, B43_LCNTAB32(0x0b, 0), b43_lcn40tab_0x0b);
 
 	b43_lcn40tab_load_tx_gain(dev);
-	b43_phy_lcn40_rewrite(dev, 0x4e2);
+	b43_phy_maskset(dev, 0x4e2, ~0x3ff,
+			dev->dev->bus_sprom->swctrlmap_2g[4] & 0xff);
 	b43_lcn40tab_load_sw_ctl(dev);
 	b43_lcn40tab_load_rfpower(dev);
 	/* The PAPD compensation table cleared */

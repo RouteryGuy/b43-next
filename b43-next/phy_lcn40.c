@@ -131,11 +131,11 @@ static void b43_phy_lcn40_get_tx_gain(struct b43_wldev *dev,
 static void b43_phy_lcn40_set_tx_gain(struct b43_wldev *dev,
 				      const struct lcn40_tx_gains *gains)
 {
-	u16 pa_gain = (b43_phy_read(dev, 0x4fb) & 0x7f00) >> 8;
+	u16 pa = b43_phy_read(dev, 0x4fb) & 0xff00;
 	u16 dac_ctrl;
 
 	b43_phy_maskset(dev, 0x4b5, 0, gains->gm | gains->pga << 8);
-	b43_phy_maskset(dev, 0x4fb, ~0x7fff, gains->pad | pa_gain << 8);
+	b43_phy_maskset(dev, 0x4fb, 0, gains->pad | pa);
 	dac_ctrl = (b43_phy_read(dev, 0x439) & 0xc7f) | gains->dac << 7;
 	b43_phy_maskset(dev, 0x439, ~0xfff, dac_ctrl);
 	b43_phy_lcn40_set_tx_gain_override(dev, true);
@@ -218,7 +218,7 @@ static void b43_phy_lcn40_set_tx_pwr_ctrl(struct b43_wldev *dev, u16 mode)
 	b43_phy_maskset(dev, 0x6da, ~0x40, hw ? 0x40 : 0);
 	b43_phy_maskset(dev, 0x6a3, ~0x10, hw ? 0 : 0x10);
 	b43_phy_maskset(dev, 0x4d0, ~0x4, hw ? 0x4 : 0);
-	b43_phy_maskset(dev, 0x478, ~0x1, hw ? 0x1 : 0);
+	b43_phy_maskset(dev, 0x478, ~0x3, hw ? 0x1 : 0);
 	if (old == mode)
 		return;
 
@@ -297,7 +297,7 @@ static void b43_phy_lcn40_set_tx_pwr_by_index(struct b43_wldev *dev, u8 index)
 	dev->phy.lcn40->tx_pwr_curr_idx = index;
 	b43_phy_lcn40_set_tx_pwr_ctrl(dev, B43_LCN_TX_PWR_CTRL_OFF);
 	b43_phy_lcn40_load_tx_pwr_index(dev, index);
-	b43_phy_lcn40_rewrite(dev, 0x574);
+	b43_phy_mask(dev, 0x574, ~0x2000);
 }
 
 /* As the LCN-PHY's, with 0x4a5's 9-bit delay */
@@ -354,7 +354,7 @@ static void b43_phy_lcn40_tssi_setup(struct b43_wldev *dev)
 	b43_lcntab_write_bulk(dev, B43_LCNTAB32(0x7, 0x2c0), ARRAY_SIZE(ramp),
 			      ramp);
 
-	b43_phy_lcn40_rewrite(dev, 0x4d9);
+	b43_phy_mask(dev, 0x4d9, ~0x4);
 	b43_phy_lcn40_rewrite(dev, 0x4d9);
 	b43_radio_mask(dev, 0x01c, ~0x4);
 	b43_radio_mask(dev, 0x01c, ~0x10);
@@ -367,12 +367,12 @@ static void b43_phy_lcn40_tssi_setup(struct b43_wldev *dev)
 	b43_phy_set(dev, 0x4a5, 0x2000);
 	b43_phy_mask(dev, 0x4a5, ~0x1000);
 	b43_phy_maskset(dev, 0x40d, ~0xff, 64);
-	b43_phy_maskset(dev, 0x40d, ~0x700, 0);
+	b43_phy_maskset(dev, 0x40d, ~0x7000, 0x4000);
 	b43_phy_maskset(dev, 0x4a2, ~0xff, 64);
-	b43_phy_maskset(dev, 0x4a2, ~0x700, 0);
+	b43_phy_maskset(dev, 0x4a2, ~0x7000, 0x4000);
 	b43_phy_maskset(dev, 0x4a8, ~0xff, 0x1);
 	b43_phy_mask(dev, 0x4d0, (u16)~(0x1ff << 6));
-	b43_phy_lcn40_rewrite(dev, 0x50c);
+	b43_phy_mask(dev, 0x50c, ~0x1f);
 	b43_phy_set(dev, 0x4a6, 0x8000);
 	b43_phy_maskset(dev, 0x4a6, ~0x1ff, 0xff);
 	b43_phy_maskset(dev, 0x49a, ~0x1ff, 0xff);
@@ -385,7 +385,7 @@ static void b43_phy_lcn40_tssi_setup(struct b43_wldev *dev)
 	b43_phy_set(dev, 0x4a4, 0x1000);
 	b43_radio_set(dev, 0x01f, 0x1);
 	b43_radio_set(dev, 0x0cd, 0x2);
-	b43_radio_2065_rewrite(dev, 0x020);
+	b43_radio_mask(dev, 0x020, ~0x1);
 	udelay(20);
 	b43_radio_2065_rewrite(dev, 0x0ce);
 	b43_radio_set(dev, 0x01c, 0x1);
@@ -406,11 +406,11 @@ static void b43_phy_lcn40_tssi_setup(struct b43_wldev *dev)
 static void b43_phy_lcn40_sense_setup(struct b43_wldev *dev)
 {
 	b43_phy_set(dev, 0x4de, 0x200);
-	b43_phy_mask(dev, 0x4de, ~0x200);
-	b43_phy_lcn40_rewrite(dev, 0x410);
+	b43_phy_mask(dev, 0x4de, ~0xf0);
+	b43_phy_set(dev, 0x410, 0x4000);
 	b43_phy_set(dev, 0x4de, 0x4000);
 	b43_phy_set(dev, 0x4e6, 0x1);
-	b43_phy_lcn40_rewrite(dev, 0x4e5);
+	b43_phy_set(dev, 0x4e5, 0x1);
 	udelay(10);
 	b43_phy_mask(dev, 0x4e5, ~0x1);
 	b43_phy_mask(dev, 0x4de, ~0x4000);
@@ -457,7 +457,7 @@ static void b43_phy_lcn40_idle_tssi_est(struct b43_wldev *dev)
 	const struct ssbn_sprom *sprom = dev->dev->bus_sprom;
 	u16 save_ctrl = b43_phy_read(dev, 0x4a4) & B43_LCN_TX_PWR_CTRL_MASK;
 	u8 save_idx = b43_phy_lcn40_get_current_tx_pwr_idx(dev);
-	u16 save_rf[2], save[ARRAY_SIZE(save_regs)];
+	u16 save[ARRAY_SIZE(save_regs)];
 	struct lcn40_tx_gains old_gains;
 	bool old_override;
 	u8 save_bbmult;
@@ -465,8 +465,8 @@ static void b43_phy_lcn40_idle_tssi_est(struct b43_wldev *dev)
 	int i;
 
 	b43_cal_begin(dev, B43_CAL_IDLE_TSSI);
-	save_rf[0] = b43_radio_read(dev, 0x0c6);
-	save_rf[1] = b43_radio_read(dev, 0x0c7);
+	b43_radio_read_log(dev, 0x0c6);
+	b43_radio_read_log(dev, 0x0c7);
 	for (i = 0; i < ARRAY_SIZE(save_regs); i++)
 		save[i] = b43_phy_read(dev, save_regs[i]);
 	b43_phy_read_log(dev, 0x4ab);
@@ -496,8 +496,8 @@ static void b43_phy_lcn40_idle_tssi_est(struct b43_wldev *dev)
 	b43_phy_lcn40_set_tx_pwr_by_index(dev, save_idx);
 	b43_phy_lcn40_set_tx_pwr_ctrl(dev, save_ctrl);
 
-	b43_radio_maskset(dev, 0x0c6, 0, save_rf[0]);
-	b43_radio_maskset(dev, 0x0c7, 0, save_rf[1]);
+	b43_radio_mask(dev, 0x0c6, ~0x1);
+	b43_radio_2065_rewrite(dev, 0x0c7);
 	b43_phy_maskset(dev, 0x4d0, (u16)~(0x1ff << 6),
 			((sprom->cckpwroffset - 56) & 0x1ff) << 6);
 	for (i = 0; i < ARRAY_SIZE(save_regs); i++)
@@ -576,7 +576,7 @@ static void b43_phy_lcn40_baseband_init(struct b43_wldev *dev)
 	b43_phy_mask(dev, 0x44b, ~0x8);
 
 	b43_phy_set(dev, 0x6d1, 0x80);
-	b43_phy_lcn40_rewrite(dev, 0x448);
+	b43_phy_set(dev, 0x448, 0x8000);
 	b43_phy_lcn40_rewrite(dev, 0x448);
 	b43_phy_lcn40_set_tx_pwr_by_index(dev, 40);
 
@@ -776,8 +776,8 @@ static void b43_radio_2065_tune(struct b43_wldev *dev, u16 freq,
 	b43_radio_2065_mod(dev, 0x088, 0x1f, ci->r088[0]);
 	b43_radio_2065_mod(dev, 0x088, 0x20, ci->r088[0]);
 	b43_radio_2065_mod(dev, 0x087, 0x1f0, 0x30);
-	b43_radio_2065_rewrite(dev, 0x087);
-	b43_radio_2065_rewrite(dev, 0x090);
+	b43_radio_mask(dev, 0x087, ~0x200);
+	b43_radio_mask(dev, 0x090, ~0x10);
 	b43_radio_2065_rewrite(dev, 0x093);
 	b43_radio_set(dev, 0x0cb, 0x8210);
 	b43_radio_mask(dev, 0x082, ~0x40);
@@ -793,17 +793,17 @@ static void b43_radio_2065_tune(struct b43_wldev *dev, u16 freq,
 	b43_radio_set(dev, 0x09d, 0x100);
 	b43_radio_2065_mod(dev, 0x028, 0xf7f, ci->r028);
 	b43_radio_2065_mod(dev, 0x05a, 0x700, ci->r05a << 8);
-	b43_radio_2065_mod(dev, 0x061, 0x5, ci->r061);
+	b43_radio_2065_mod(dev, 0x061, 0x7, ci->r061);
 	b43_radio_2065_mod(dev, 0x06b, 0x7, ci->r06b[0]);
 	b43_radio_2065_mod(dev, 0x08c, 0x813, 0x811);
 	b43_radio_set(dev, 0x08b, 0x8);
-	b43_radio_2065_rewrite(dev, 0x08a);
-	b43_radio_2065_rewrite(dev, 0x089);
+	b43_radio_2065_mod(dev, 0x08a, 0x7ffe, 0x1f1e);
+	b43_radio_2065_mod(dev, 0x089, 0x7ffe, 0x1f1e);
 	b43_radio_2065_mod(dev, 0x088, 0x3f, ci->r088[1]);
 	b43_radio_2065_mod(dev, 0x087, 0x1f0, ci->r087 << 4);
 	b43_radio_2065_mod(dev, 0x06b, 0x7, ci->r06b[1]);
-	b43_radio_2065_rewrite(dev, 0x09d);
-	b43_radio_2065_rewrite(dev, 0x095);
+	b43_radio_2065_mod(dev, 0x09d, 0x7fe, 0x1c6);
+	b43_radio_2065_mod(dev, 0x095, 0xe, 0x4);
 	b43_radio_2065_rewrite(dev, 0x096);
 	b43_radio_2065_write_pll(dev, freq, false);
 	b43_radio_set(dev, 0x077, 0x202);
@@ -832,8 +832,8 @@ static void b43_phy_lcn40_chan_setup(struct b43_wldev *dev,
 	b43_phy_maskset(dev, 0x62a, ~0xff, 0x45);
 	b43_phy_maskset(dev, 0x800, ~0x4d, 0x9);
 	b43_lcntab_write(dev, B43_LCNTAB16(0x8, 1), 0xbc);
-	b43_phy_lcn40_rewrite(dev, 0x4eb);
-	b43_phy_lcn40_rewrite(dev, 0x4f2);
+	b43_phy_maskset(dev, 0x4eb, ~0x1c, 0x18);
+	b43_phy_maskset(dev, 0x4f2, ~0x700, 0x300);
 	b43_phy_maskset(dev, 0x60a, ~0x1e, 0x8);
 	b43_lcntab_write(dev, B43_LCNTAB16(0x8, 5), 0x4);
 	b43_lcntab_write(dev, B43_LCNTAB16(0x8, 7), 0x10);
@@ -866,15 +866,15 @@ static void b43_phy_lcn40_set_channel_tweaks(struct b43_wldev *dev, u16 freq,
 {
 	b43_phy_maskset(dev, 0x448, ~0x300, 0x200);
 	b43_radio_2065_rewrite(dev, 0x0ce);
-	b43_radio_2065_rewrite(dev, 0x0c9);
-	b43_radio_2065_rewrite(dev, 0x058);
+	b43_radio_mask(dev, 0x0c9, ~0x1);
+	b43_radio_2065_mod(dev, 0x058, 0x3700, 0x2300);
 	b43_radio_set(dev, 0x002, 0x2);
 	b43_phy_maskset(dev, 0x6f2, ~0x7ff, ci->p6f2);
 	b43_phy_maskset(dev, 0x6f1, ~0x7ff,
 			DIV_ROUND_CLOSEST((freq - 2400) * 256, 15));
 	b43_phy_mask(dev, 0x5ed, ~0x300);
 	b43_phy_set(dev, 0x938, 0x20);
-	b43_phy_lcn40_rewrite(dev, 0x939);
+	b43_phy_mask(dev, 0x939, ~0x20);
 	b43_phy_set(dev, 0x938, 0x10);
 	b43_phy_lcn40_rewrite(dev, 0x939);
 	b43_phy_set(dev, 0xa22, 0xff00);
@@ -892,9 +892,9 @@ static void b43_phy_lcn40_set_channel_tweaks(struct b43_wldev *dev, u16 freq,
 	b43_phy_set(dev, 0x573, 0x8);
 	b43_phy_maskset(dev, 0x572, ~0xa0, 0x20);
 	b43_phy_lcn40_rewrite(dev, 0x4eb);
-	b43_phy_lcn40_rewrite(dev, 0x570);
-	b43_phy_lcn40_rewrite(dev, 0x571);
-	b43_radio_2065_rewrite(dev, 0x0ab);
+	b43_phy_maskset(dev, 0x570, ~0x3000, 0x2000);
+	b43_phy_set(dev, 0x571, 0x8);
+	b43_radio_set(dev, 0x0ab, 0x2000);
 }
 
 /*
@@ -920,7 +920,7 @@ static void b43_phy_lcn40_chan_rf_setup(struct b43_wldev *dev)
 	b43_radio_mask(dev, 0x0ac, ~0x5f);
 	b43_radio_mask(dev, 0x0c3, ~0x2400);
 	b43_radio_mask(dev, 0x07b, ~0x4000);
-	b43_phy_lcn40_rewrite(dev, 0x577);
+	b43_phy_set(dev, 0x577, 0x80);
 	udelay(100);
 	b43_phy_mask(dev, 0x577, ~0x80);
 	b43_phy_mask(dev, 0x577, ~0x41);
@@ -928,7 +928,7 @@ static void b43_phy_lcn40_chan_rf_setup(struct b43_wldev *dev)
 	b43_radio_set(dev, 0x0c8, 0x10);
 	b43_radio_mask(dev, 0x042, ~0x200);
 	b43_phy_set(dev, 0x577, 0x100);
-	b43_phy_lcn40_rewrite(dev, 0x576);
+	b43_phy_set(dev, 0x576, 0x1000);
 	b43_phy_lcn40_rewrite(dev, 0x4b0);
 }
 
@@ -971,24 +971,24 @@ static void b43_phy_lcn40_temp_sense(struct b43_wldev *dev)
 	b43_phy_lcn40_rewrite(dev, 0x4a2);
 	b43_phy_lcn40_rewrite(dev, 0x50c);
 	b43_phy_lcn40_rewrite(dev, 0x4a4);
+	b43_phy_maskset(dev, 0x40b, ~0x1fe, 0x094);
 	b43_phy_lcn40_rewrite(dev, 0x40b);
-	b43_phy_lcn40_rewrite(dev, 0x40b);
-	b43_phy_lcn40_rewrite(dev, 0x40c);
+	b43_phy_maskset(dev, 0x40c, ~0x3fe, 0x0ac);
 	b43_phy_lcn40_rewrite(dev, 0x40c);
 	b43_phy_set(dev, 0x6da, 0x40);
 	b43_phy_lcn40_rewrite(dev, 0x576);
 	b43_phy_set(dev, 0x577, 0x200);
 	b43_radio_2065_mod(dev, 0x018, 0x30, 0x10);
 	b43_radio_set(dev, 0x0d8, 0x4);
-	b43_radio_2065_rewrite(dev, 0x00f);
+	b43_radio_set(dev, 0x00f, 0x1);
 	b43_radio_set(dev, 0x0d8, 0x2);
-	b43_radio_2065_rewrite(dev, 0x010);
+	b43_radio_set(dev, 0x010, 0x1);
 	b43_radio_set(dev, 0x0d8, 0x1);
 	b43_radio_2065_rewrite(dev, 0x018);
 	b43_radio_2065_rewrite(dev, 0x024);
-	b43_radio_2065_rewrite(dev, 0x0c2);
-	b43_radio_2065_rewrite(dev, 0x042);
-	b43_radio_2065_rewrite(dev, 0x0c8);
+	b43_radio_set(dev, 0x0c2, 0x8000);
+	b43_radio_set(dev, 0x042, 0xc0);
+	b43_radio_set(dev, 0x0c8, 0x40);
 	b43_radio_set(dev, 0x042, 0x2000);
 	b43_radio_set(dev, 0x0c8, 0x8);
 	b43_radio_2065_mod(dev, 0x042, 0xc000, 0x4000);
@@ -1146,7 +1146,7 @@ static u16 b43_phy_lcn40_tx_iqlo_loopback(struct b43_wldev *dev, u16 *save)
 	b43_radio_2065_rewrite(dev, 0x018);
 	b43_radio_set(dev, 0x0d8, 0x1);
 	b43_radio_2065_rewrite(dev, 0x024);
-	b43_radio_2065_rewrite(dev, 0x072);
+	b43_radio_mask(dev, 0x072, ~0x1);
 	b43_radio_set(dev, 0x0c9, 0x400);
 	b43_radio_mask(dev, 0x018, ~0x20);
 	b43_radio_set(dev, 0x0cd, 0x8000);
@@ -1161,7 +1161,7 @@ static u16 b43_phy_lcn40_tx_iqlo_loopback(struct b43_wldev *dev, u16 *save)
 	b43_radio_2065_rewrite(dev, 0x024);
 	b43_radio_2065_rewrite(dev, 0x0c8);
 	b43_radio_set(dev, 0x047, 0x500);
-	b43_radio_2065_rewrite(dev, 0x01e);
+	b43_radio_2065_mod(dev, 0x01e, 0x3fff, 0x1558);
 
 	return b43_phy_read(dev, 0x4d7);
 }
@@ -1383,10 +1383,10 @@ static void b43_phy_lcn40_papd_comp(struct b43_wldev *dev, bool enable)
 	b43_phy_maskset(dev, 0x676, ~0x80, enable ? 0x80 : 0);
 	b43_phy_maskset(dev, 0x6da, ~0x1, enable);
 	for (i = 0; i < 3; i++)
-		b43_phy_maskset(dev, 0x86c, ~(0xf << (4 * i)),
+		b43_phy_maskset(dev, 0x86c, ~(0x4 << (4 * i)),
 				enable ? 0x4 << (4 * i) : 0);
 	if (enable)
-		b43_phy_lcn40_rewrite(dev, 0x86d);
+		b43_phy_mask(dev, 0x86d, ~0x1);
 }
 
 /* The overrides wl sets three times in a PAPD round, 0x4de's bit 9 pulsed */
@@ -1407,7 +1407,7 @@ static void b43_phy_lcn40_papd_rx_gain(struct b43_wldev *dev, bool trsw,
 	b43_phy_maskset(dev, 0x44d, ~0x1, trsw);
 	b43_phy_maskset(dev, 0x4b1, (u16)~0x9000, r4b1);
 	b43_phy_lcn40_rewrite(dev, 0x4fa);
-	b43_phy_maskset(dev, 0x53e, ~0x1e04, r53e & 0x1e04);
+	b43_phy_maskset(dev, 0x53e, ~0x1e7f, r53e & 0x1e7f);
 	b43_phy_maskset(dev, 0x570, ~0x30, r570);
 	b43_phy_lcn40_rewrite(dev, 0x4de);
 }
@@ -1557,7 +1557,7 @@ static void b43_radio_2065_papd_loopback(struct b43_wldev *dev)
 	b43_radio_set(dev, 0x0cd, 0x2000);
 	b43_radio_2065_rewrite(dev, 0x034);
 	b43_radio_set(dev, 0x0cc, 0x800);
-	b43_radio_2065_rewrite(dev, 0x026);
+	b43_radio_mask(dev, 0x026, ~0x1);
 	b43_radio_set(dev, 0x0c4, 0x80);
 	b43_radio_set(dev, 0x0c4, 0x2);
 	b43_radio_mask(dev, 0x026, ~0x8);
@@ -1568,7 +1568,7 @@ static void b43_radio_2065_papd_loopback(struct b43_wldev *dev)
 	b43_radio_set(dev, 0x0c5, 0x8);
 	b43_radio_set(dev, 0x09f, 0x1);
 	b43_radio_set(dev, 0x0c5, 0x4);
-	b43_radio_2065_rewrite(dev, 0x09f);
+	b43_radio_set(dev, 0x09f, 0x2);
 	b43_radio_set(dev, 0x0cc, 0x40);
 	b43_radio_set(dev, 0x038, 0x1);
 }
@@ -1637,7 +1637,7 @@ static void b43_phy_lcn40_papd_round(struct b43_wldev *dev, u8 index,
 		save_rf[i] = b43_radio_read(dev, b43_lcn40_papd_radio_regs[i]);
 
 	b43_phy_lcn40_papd_ovr(dev, true);
-	b43_phy_lcn40_rewrite(dev, 0x685);
+	b43_phy_set(dev, 0x685, 0x2000);
 	b43_phy_lcn40_rewrite(dev, 0x685);
 	b43_phy_read_log(dev, 0x4eb);
 	b43_phy_lcn40_rewrite(dev, 0x4eb);
@@ -1653,7 +1653,7 @@ static void b43_phy_lcn40_papd_round(struct b43_wldev *dev, u8 index,
 	b43_phy_set(dev, 0x939, 0x800);
 	b43_phy_set(dev, 0x938, 0x800);
 	b43_phy_lcn40_rewrite(dev, 0x939);
-	b43_phy_lcn40_rewrite(dev, 0x938);
+	b43_phy_set(dev, 0x938, 0x800);
 	b43_phy_mask(dev, 0x49c, ~0x1);
 	b43_phy_set(dev, 0x577, 0x1);
 	b43_phy_lcn40_rewrite(dev, 0x576);
@@ -1675,7 +1675,7 @@ static void b43_phy_lcn40_papd_round(struct b43_wldev *dev, u8 index,
 	b43_phy_set(dev, 0x6da, 0x8f);
 	b43_phy_write(dev, 0x671,
 		8 * b43_lcntab_read(dev, B43_LCNTAB32(0x7, 0x240 + index)));
-	b43_phy_lcn40_rewrite(dev, 0x573);
+	b43_phy_set(dev, 0x573, 0x8);
 	b43_phy_mask(dev, 0x572, ~0x40);
 	b43_radio_2065_papd_loopback(dev);
 	b43_phy_lcn40_papd_ovr(dev, true);
@@ -1778,8 +1778,8 @@ static void b43_phy_lcn40_papd_cal(struct b43_wldev *dev)
 	int i;
 
 	b43_cal_begin(dev, B43_CAL_PAPD);
-	b43_radio_2065_rewrite(dev, 0x021);
-	b43_radio_2065_rewrite(dev, 0x022);
+	b43_radio_mask(dev, 0x021, ~0x3);
+	b43_radio_mask(dev, 0x022, ~0x3);
 	save_idx = b43_phy_lcn40_get_current_tx_pwr_idx(dev);
 	b43_phy_lcn40_rewrite(dev, 0x682);
 	b43_phy_lcn40_rewrite(dev, 0x682);
@@ -1895,10 +1895,10 @@ static void b43_phy_lcn40_periodic_cal(struct b43_wldev *dev)
 static void b43_phy_lcn40_rx_gain_setup(struct b43_wldev *dev)
 {
 	b43_phy_maskset(dev, 0x420, ~0x1b, 0x0b);
-	b43_radio_2065_rewrite(dev, 0x050);
+	b43_radio_2065_mod(dev, 0x050, 0x602, 0x202);
 	b43_radio_write(dev, 0x051, 0x36e2);
-	b43_radio_2065_rewrite(dev, 0x04f);
-	b43_phy_lcn40_rewrite(dev, 0x54e);
+	b43_radio_2065_mod(dev, 0x04f, 0x6000, 0x2000);
+	b43_phy_set(dev, 0x54e, 0x10);
 	b43_phy_lcn40_rewrite(dev, 0xa32);
 	b43_phy_mask(dev, 0x50a, ~0x1);
 	b43_phy_set(dev, 0x463, 0x4600);
@@ -1906,7 +1906,7 @@ static void b43_phy_lcn40_rx_gain_setup(struct b43_wldev *dev)
 	b43_phy_set(dev, 0x42f, 0x8);
 	b43_phy_set(dev, 0x5fa, 0x2);
 	b43_phy_write(dev, 0x41f, 0x3f);
-	b43_phy_lcn40_rewrite(dev, 0x5ed);
+	b43_phy_mask(dev, 0x5ed, ~0x2000);
 	b43_radio_write(dev, 0x02b, 0x51f1);
 	b43_phy_mask(dev, 0x5e9, ~0xa);
 	b43_phy_lcn40_rewrite(dev, 0x5ea);
@@ -1917,13 +1917,13 @@ static void b43_phy_lcn40_rx_gain_setup(struct b43_wldev *dev)
 	b43_phy_maskset(dev, 0x5e4, ~0x7, 0x4);
 	b43_phy_maskset(dev, 0x5e5, ~0x1a, 0xa);
 	b43_phy_set(dev, 0x5e6, 0xa);
-	b43_phy_lcn40_rewrite(dev, 0x5e7);
+	b43_phy_maskset(dev, 0x5e7, ~0xfff, 0x50a);
 	b43_phy_maskset(dev, 0x5e8, ~0xf1e, 0xa14);
 	b43_phy_set(dev, 0x5e9, 0xa);
 	b43_phy_lcn40_rewrite(dev, 0x573);
-	b43_phy_lcn40_rewrite(dev, 0x572);
+	b43_phy_maskset(dev, 0x572, ~0xe0, 0x60);
 	b43_phy_write(dev, 0xa57, 0x6161);
-	b43_phy_lcn40_rewrite(dev, 0xa56);
+	b43_phy_maskset(dev, 0xa56, ~0x7f8, 0x308);
 	b43_phy_maskset(dev, 0xa57, 0xff,
 			(B43_LCN40_A57_HI + dev->phy.lcn40->rxgain_adj) << 8);
 	b43_lcntab_write(dev, B43_LCNTAB16(0x8, 0x3c), 0x14);

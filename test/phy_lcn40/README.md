@@ -68,7 +68,8 @@ target stays within what the PA's curve reaches, from TSSI 125 to TSSI 7.
 b43 does not follow what moves with a ccode or a regrev other than XT and 5
 (the rates' offsets), a `maxp2ga0` of 0x80 or more (the same), a
 `tssipos2g` of 1 (the whole TSSI setup), an `aa2g` other than 3 (0x44d and
-0x471) and `swctrlmap_2g`'s bytes (the switch table and 0x4e2).
+0x471) and `swctrlmap_2g`'s bytes in the switch table; 0x4e2 is its last
+word's low byte.
 
 Each channel's first switch of wl's scans, flow `switch` after the init's
 (`LCN_PRIME`), from wl's write of the channel to the SHM to the op before
