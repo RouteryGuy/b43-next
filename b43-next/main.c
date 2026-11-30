@@ -5206,25 +5206,33 @@ static void b43_set_beacon_listen_interval(struct b43_wldev *dev, u16 interval)
 	b43_shm_write16(dev, B43_SHM_SHARED, B43_SHM_SH_BCN_LI, interval);
 }
 
-/* Expects wl->mutex locked. Change the N-PHY bandwidth with a PHY reset and
- * initialise the PHY again.
+/* Expects wl->mutex locked. Change the N-PHY or LCN40-PHY bandwidth with a
+ * PHY reset and initialise the PHY again.
  */
 static int b43_switch_bandwidth(struct b43_wldev *dev)
 {
 #ifdef CONFIG_B43_NEXT_BCMA
 	u32 bits = b43_is_40mhz(dev) ? B43_BCMA_IOCTL_PHY_BW_40MHZ :
 				       B43_BCMA_IOCTL_PHY_BW_20MHZ;
+	int err;
 
 	if (dev->dev->bus_type != B43_BUS_BCMA ||
-	    dev->phy.type != B43_PHYTYPE_N)
+	    (dev->phy.type != B43_PHYTYPE_N &&
+	     dev->phy.type != B43_PHYTYPE_LCN40))
 		return 0;
 	if ((dev->phy.bw_clkbits ?: B43_BCMA_IOCTL_PHY_BW_20MHZ) == bits)
 		return 0;
 
 	b43dbg(dev->wl, "Switching to %u MHz\n", b43_is_40mhz(dev) ? 40 : 20);
-	b43_phy_bw_clk_set(dev, bits);
-	b43_bcma_phy_reset(dev);
-	return b43_phy_init(dev);
+	/* The LCN40-PHY's init resets the PHY with the width, as wl's up */
+	if (dev->phy.type == B43_PHYTYPE_N) {
+		b43_phy_bw_clk_set(dev, bits);
+		b43_bcma_phy_reset(dev);
+	}
+	err = b43_phy_init(dev);
+	if (!err && b43_phy_init_tunes(dev))
+		dev->tuned_chandef = *dev->phy.chandef;
+	return err;
 #else
 	return 0;
 #endif

@@ -105,7 +105,7 @@ int b43_phy_init(struct b43_wldev *dev)
 		b43_software_rfkill(dev, true);
 	phy->ops->switch_analog(dev, true);
 	if (phy->type == B43_PHYTYPE_HT)
-		b43_phy_ht_width(dev);
+		b43_phy_bw_reset(dev);
 	b43_software_rfkill(dev, false);
 
 	err = ops->init(dev);
@@ -643,12 +643,14 @@ unsigned int b43_phy_center_channel(struct b43_wldev *dev)
 }
 
 /*
- * The HT-PHY's stock driver, when the width differs from the one the core
- * runs, resets the PHY with the core's new width (IOCTL 0x2055, 0x209d,
- * 0x2093, 0x2095 at 40 MHz on the R6400) and switches the analog on again,
- * between the analog switch of the PHY init and the radio.
+ * The stock driver of the HT-PHY and of the LCN40-PHY, when the width differs
+ * from the one the core runs, resets the PHY with the core's new width
+ * (IOCTL 0x2055, 0x209d, 0x2093, 0x2095 at 40 MHz on the R6400 and on the
+ * HP 2230) and switches the analog on again: the HT-PHY's between the analog
+ * switch of the PHY init and the radio, the LCN40-PHY's in its radio's
+ * switch on.
  */
-void b43_phy_ht_width(struct b43_wldev *dev)
+void b43_phy_bw_reset(struct b43_wldev *dev)
 {
 #ifdef CONFIG_B43_NEXT_BCMA
 	u32 bits = b43_is_40mhz(dev) ? B43_BCMA_IOCTL_PHY_BW_40MHZ :

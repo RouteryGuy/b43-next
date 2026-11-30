@@ -2230,6 +2230,9 @@ static int b43_phy_lcn40_op_init(struct b43_wldev *dev)
 {
 	int err;
 
+	/* Its own channel switch is not one of the running core's */
+	dev->phy.lcn40->init_done = false;
+
 	b43_phy_set(dev, 0x44a, 0x100);
 	b43_phy_mask(dev, 0x44a, ~0x100);
 
@@ -2289,6 +2292,7 @@ static void b43_phy_lcn40_op_software_rfkill(struct b43_wldev *dev,
 
 	b43_phy_set(dev, 0x44a, 0x47);
 	b43_phy_mask(dev, 0x577, ~0x401);
+	b43_phy_bw_reset(dev);
 
 	if (b43_read32(dev, B43_MMIO_MACCTL) & B43_MACCTL_ENABLED)
 		b43err(dev->wl, "MAC not suspended\n");
