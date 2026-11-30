@@ -256,7 +256,11 @@ How the pieces fit is in [`docs/driver-status.md`](driver-status.md).
   the Northstar boards. SU beamforming is opt-in (`txbf=1`): it starts with
   the station's pairwise key, or on an open BSS when the station is
   authorized, as the stock driver does (`docs/retrace-todo.md`, "HT and
-  VHT").
+  VHT"). VHT on 2.4 GHz, Broadcom's TurboQAM (VHT MCS 0-9, so 256-QAM, at
+  20 and 40 MHz), is opt-in as well (`vht2g=1`): it is not in 802.11, and
+  mainline mac80211 gives no peer VHT on a band without an 80 MHz channel,
+  so it carries traffic only with a mac80211 that allows it. Tested between
+  an R7000 and an EA6900, with injected frames and over an 802.11s mesh.
 - Hardware encryption: CCMP and WEP keys go to the hardware, those of
   every AP included; TKIP stays with mac80211, and so do protected
   management frames on TX (`docs/retrace-todo.md`, "Hardware encryption");

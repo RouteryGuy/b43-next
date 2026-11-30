@@ -102,6 +102,19 @@ module_param_named(nohwcrypt, modparam_nohwcrypt, int, 0444);
 static int modparam_txbf;
 module_param_named(txbf, modparam_txbf, int, 0444);
 MODULE_PARM_DESC(txbf, "AC-PHY: beamform to VHT beamformees (default off)");
+
+/*
+ * VHT on 2.4 GHz, Broadcom's TurboQAM: VHT MCS 0-9 at 20 and 40 MHz, which
+ * adds 256-QAM (MCS 8 and 9) to HT. 802.11 has no VHT on 2.4 GHz; wl does
+ * it as an extension when vht_features bit 0 is set (FreshTomato sets 3
+ * there; Broadcom's vendor element carries the VHT capabilities and
+ * operation on that band). Off by default: mainline mac80211 gives no peer
+ * VHT on a band without an 80 MHz channel, so without a mac80211 that
+ * allows it only injected frames use it.
+ */
+static int modparam_vht2g;
+module_param_named(vht2g, modparam_vht2g, int, 0444);
+MODULE_PARM_DESC(vht2g, "AC-PHY: VHT (256-QAM) on 2.4 GHz, non-standard (default off)");
 MODULE_PARM_DESC(nohwcrypt, "Disable hardware encryption.");
 
 static int modparam_hwtkip;
@@ -1092,7 +1105,9 @@ static void b43_txbf_link(struct b43_wldev *dev, struct ieee80211_vif *vif,
 	u32 cap = sta->deflink.vht_cap.cap;
 	unsigned int i;
 
+	/* Not on 2.4 GHz: VHT there (vht2g) announces no beamformer. */
 	if (!dev->txbf_base || !sta->deflink.vht_cap.vht_supported ||
+	    b43_current_band(dev->wl) != NL80211_BAND_5GHZ ||
 	    !(cap & IEEE80211_VHT_CAP_SU_BEAMFORMEE_CAPABLE) ||
 	    bsta->txbf_slot)
 		return;
@@ -7694,10 +7709,20 @@ static int b43_setup_bands(struct b43_wldev *dev,
 	if (dev->phy.type == B43_PHYTYPE_AC && have_2ghz_phy) {
 		struct ieee80211_supported_band *band = &dev->wl->band_2ghz_ht;
 
-		/* HT on 2.4 GHz as on 5 GHz, at 20 and 40 MHz. No VHT. */
+		/*
+		 * HT on 2.4 GHz as on 5 GHz, at 20 and 40 MHz. VHT only with
+		 * vht2g, and then without what needs 80 MHz or the sounding:
+		 * the short guard interval at 80 MHz and the beamformer.
+		 */
 		*band = b43_band_2GHz;
 		b43_ac_set_ht_vht_cap(dev, band);
-		memset(&band->vht_cap, 0, sizeof(band->vht_cap));
+		if (modparam_vht2g)
+			band->vht_cap.cap &=
+				~(IEEE80211_VHT_CAP_SHORT_GI_80 |
+				  IEEE80211_VHT_CAP_SU_BEAMFORMER_CAPABLE |
+				  IEEE80211_VHT_CAP_SOUNDING_DIMENSIONS_MASK);
+		else
+			memset(&band->vht_cap, 0, sizeof(band->vht_cap));
 		hw->wiphy->bands[NL80211_BAND_2GHZ] = band;
 	}
 	if (dev->phy.type == B43_PHYTYPE_AC) {
