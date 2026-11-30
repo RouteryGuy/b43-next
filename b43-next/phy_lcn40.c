@@ -1413,14 +1413,14 @@ static void b43_phy_lcn40_papd_ovr(struct b43_wldev *dev, bool enable)
 	b43_phy_maskset(dev, 0x4de, ~0x200, enable ? 0x200 : 0);
 }
 
-/* The RX gain the PAPD engine sees, the search's k in 0x53e's bits 9-11 */
+/* The RX gain the PAPD engine sees, the search's k in 0x53e's bits 9-12 */
 static void b43_phy_lcn40_papd_rx_gain(struct b43_wldev *dev, bool trsw,
 				       u16 r4b1, u16 r53e, u16 r570)
 {
 	b43_phy_maskset(dev, 0x44d, ~0x1, trsw);
 	b43_phy_maskset(dev, 0x4b1, (u16)~0x9000, r4b1);
 	b43_phy_lcn40_rewrite(dev, 0x4fa);
-	b43_phy_maskset(dev, 0x53e, ~0xe04, r53e);
+	b43_phy_maskset(dev, 0x53e, ~0x1e04, r53e & 0x1e04);
 	b43_phy_maskset(dev, 0x570, ~0x30, r570);
 	b43_phy_lcn40_rewrite(dev, 0x4de);
 }
@@ -1490,22 +1490,25 @@ static bool b43_phy_lcn40_papd_run(struct b43_wldev *dev, bool measure,
 }
 
 /*
- * The window of the response's power the gain search keeps, fitted: the
- * capture puts its ends in (360, 384] and [523, 680)
+ * The window of the response's power the gain search keeps, fitted: wl's
+ * answers to the capture's and to other responses put its ends in
+ * (360.3, 366.0] and [508.1, 564.9)
  */
-#define B43_LCN40_PAPD_PWR_MIN		(372 * 372)
-#define B43_LCN40_PAPD_PWR_MAX		(600 * 600)
+#define B43_LCN40_PAPD_PWR_MIN		(363 * 363)
+#define B43_LCN40_PAPD_PWR_MAX		(535 * 535)
 
 /*
- * wl's binary search of the RX gain, k from 5 down to 0, one long run each,
- * on the power of the engine's response (0x6ba, 0x6bb)
+ * wl's search of the RX gain on the power of the engine's response (0x6ba,
+ * 0x6bb): k from 5 toward the window by steps of 3, 2 and 1, one long run
+ * each, the run after the last step measured but not used
  */
 static u8 b43_phy_lcn40_papd_gain_search(struct b43_wldev *dev)
 {
-	int lo = 0, hi = 5, k = 5;
+	int step;
+	u8 k = 5;
 	s32 i, q, pwr;
 
-	for (;;) {
+	for (step = 3; step >= 0; step--) {
 		b43_phy_lcn40_papd_rx_gain(dev, false, 0, k << 9, 0);
 		if (!b43_phy_lcn40_papd_run(dev, true, true))
 			break;
@@ -1514,14 +1517,11 @@ static u8 b43_phy_lcn40_papd_gain_search(struct b43_wldev *dev)
 		b43_cal_report(dev, LCN40_CAL_PAPD_GAIN, k, i, q);
 		pwr = i * i + q * q;
 		if (pwr < B43_LCN40_PAPD_PWR_MIN)
-			hi = k - 1;
+			k -= step;
 		else if (pwr > B43_LCN40_PAPD_PWR_MAX)
-			lo = k + 1;
+			k += step;
 		else
 			break;
-		if (lo > hi)
-			break;
-		k = (lo + hi + 1) / 2;
 	}
 	return k;
 }
