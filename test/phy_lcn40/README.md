@@ -77,9 +77,9 @@ MAC's enable, which `../integration/hp2230.sh` scores.
 
 Of the capture's 312 switches after the init, the 154 before its first
 periodic calibration (#452224), flow `switch` with the start index and the
-RX gain's step the watchdog left (`LCN_TSSI_IDX`, `LCN_RXGAIN_ADJ`): 146 at
-100%, 8 at 99.80%, where wl writes 0xa53 and 0xa52 with bits b43 leaves
-(0x31fb or 0x31fd, 0x1f78 or 0x1fb8, by the channel). After that
+RX gain's step the watchdog left (`LCN_TSSI_IDX`, `LCN_RXGAIN_ADJ`): 154 at
+100% (2026-11-30), with 0xa53 and 0xa52 by the sense values as wl writes
+them, 0x31fb and 0x1f78 above a sum, 0x31fd and 0x1fb8 below. After that
 calibration wl writes back its new results.
 
 ## The watchdog
@@ -102,15 +102,15 @@ reach. Then, with more than a frame sent since the control's turn-on, the
 last sense or the last move, the control's start index to the index it
 reached, as the LCN-PHY's; then the four sense values.
 
-Radio 0x40 after the first pass of the RC calibration (0xc to 0x3) and 0x53c
-and 0x53d after the filters (0x0b8e and 0x1da6, LPF values) are written as
-constants: in the whole capture wl writes them once, reads no value they are,
-and of the RC calibration reads only its codes, 7 and 8, on which they could
-depend; a unit with other codes would tell. Which of the two codes goes in
-which field of 0x933-0x937 is fitted on this board's one calibration, where
-they are 7 and 8; so are the PAPD's power window and its last entry's
-minimum, to values inside the bounds the capture puts them in, and its search
-starting at half the hardware control's index. Around the idle TSSI
+Radio 0x40 after the first pass of the RC calibration, the filters' fields of
+0x933-0x937 and the LPF's 0x53c and 0x53d follow the codes as wl writes them
+for codes other than this board's 7 and 8, which b43-tools' pmap served it:
+0x40 is the first code less 4, the LPF's values are linear in the second.
+So do the PAPD's gain search, by steps of 3, 2 and 1, and its power window,
+inside the bounds wl's answers put it in. Its last entry's minimum is
+fitted, to a value inside the bounds the capture puts it in, and so is its
+search starting at half the hardware control's index; wl's choice of the
+index depends on that entry's other half too, which b43 does not follow. Around the idle TSSI
 estimate's dummy frame and each PAPD round wl holds the Bluetooth coexistence
 (0x6b4-0x6b8, 0x6f0), which b43 does not do: those are core ops, in the raw
 line only. wl's reads and
