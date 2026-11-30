@@ -535,6 +535,12 @@ static void b43_phy_lcn40_tx_pwr_ctl_init(struct b43_wldev *dev)
 #define B43_LCN40_A57_LO	0x61
 #define B43_LCN40_A57_HI	0x63
 
+/* Radio 0x083, whose bit 4 is clear at 40 MHz */
+static void b43_radio_2065_write_083(struct b43_wldev *dev)
+{
+	b43_radio_write(dev, 0x083, b43_is_40mhz(dev) ? 0x740 : 0x750);
+}
+
 /*
  * The RF overrides cleared, the TX gains of index 40, then the RX gains. wl
  * reads 0x550, 0xa53 and 0xa52 and uses none of them.
@@ -554,7 +560,7 @@ static void b43_phy_lcn40_baseband_init(struct b43_wldev *dev)
 	b43_phy_maskset(dev, 0x534, ~0x1e, 0x12);
 	b43_phy_set(dev, 0x4e4, 0x600);
 	b43_radio_set(dev, 0x0ca, 0x8);
-	b43_radio_write(dev, 0x083, 0x0750);
+	b43_radio_2065_write_083(dev);
 	b43_radio_write(dev, 0x084, 0x1b61);
 	b43_radio_write(dev, 0x085, 0x0604);
 	b43_phy_set(dev, 0x44d, 0x400);
@@ -797,14 +803,20 @@ static void b43_radio_2065_tune(struct b43_wldev *dev, u16 freq,
 	b43_radio_2065_rewrite(dev, 0x096);
 	b43_radio_2065_write_pll(dev, freq, false);
 	b43_radio_set(dev, 0x077, 0x202);
-	b43_radio_set(dev, 0x061, 0x5);
+	b43_radio_set(dev, 0x061, b43_is_40mhz(dev) ? 0x7 : 0x5);
 }
 
-/* What wl sets after the tune, before the TX filters */
+/*
+ * What wl sets after the tune, before the TX filters. At 40 MHz radio 0x077
+ * and 0x05a take a field each, 0x60a and words 5 and 7 of table 0x8 are not
+ * written.
+ */
 static void b43_phy_lcn40_chan_setup(struct b43_wldev *dev,
 				     const struct r2065_chantab_e *ci)
 {
-	b43_radio_write(dev, 0x083, 0x750);
+	bool bw40 = b43_is_40mhz(dev);
+
+	b43_radio_2065_write_083(dev);
 	b43_phy_write(dev, 0x960, ci->p960);
 	b43_phy_write(dev, 0x962, 0);
 	b43_phy_write(dev, 0x963, ci->p963);
@@ -817,17 +829,23 @@ static void b43_phy_lcn40_chan_setup(struct b43_wldev *dev,
 	b43_radio_mask(dev, 0x06c, ~0x7070);
 	b43_radio_mask(dev, 0x063, ~0x5);
 	b43_radio_set(dev, 0x06c, 0xa0a);
-	b43_radio_mask(dev, 0x077, ~0x202);
-	b43_radio_2065_rewrite(dev, 0x05a);
+	b43_radio_maskset(dev, 0x077, ~0x303, bw40 ? 0x101 : 0);
+	b43_radio_2065_mod(dev, 0x05a, 0x4000, bw40 ? 0x4000 : 0);
 	b43_phy_maskset(dev, 0x62a, ~0xff, 0x45);
 	b43_phy_maskset(dev, 0x800, ~0x4d, 0x9);
 	b43_lcntab_write(dev, B43_LCNTAB16(0x8, 1), 0xbc);
+	if (bw40) {
+		b43_radio_set(dev, 0x0a7, 0x1000);
+		b43_phy_maskset(dev, 0x4eb, ~0x3f, 0x24);
+		b43_phy_maskset(dev, 0x4f2, ~0x700, 0x400);
+		return;
+	}
 	b43_phy_maskset(dev, 0x4eb, ~0x1c, 0x18);
 	b43_phy_maskset(dev, 0x4f2, ~0x700, 0x300);
 	b43_phy_maskset(dev, 0x60a, ~0x1e, 0x8);
 	b43_lcntab_write(dev, B43_LCNTAB16(0x8, 5), 0x4);
 	b43_lcntab_write(dev, B43_LCNTAB16(0x8, 7), 0x10);
-	b43_radio_2065_rewrite(dev, 0x0a7);
+	b43_radio_2065_mod(dev, 0x0a7, 0x1000, 0);
 }
 
 /* The registers of the LCN-PHY's CCK filter, of the OFDM one, and a third */
@@ -848,6 +866,17 @@ static void b43_phy_lcn40_load_tx_filter(struct b43_wldev *dev,
 	for (i = 0; i < 16; i++)
 		b43_phy_write(dev, regs[i], coeffs[i]);
 	b43_lcn_latch_tx_iir_filter(dev);
+}
+
+/* The coefficients of filter @i of b43_lcn40_tx_filter_regs on channel @ch */
+static const u16 *b43_phy_lcn40_tx_filter(struct b43_wldev *dev, int i,
+					  int ch)
+{
+	if (b43_is_40mhz(dev))
+		return b43_lcn40tab_tx_filter_40mhz[i];
+	if (!i)
+		return b43_lcn40tab_tx_filter_cck[ch == 14];
+	return b43_lcn40tab_tx_filter_ofdm[i - 1];
 }
 
 /* The LCN-PHY's channel tweaks' place: 0x448 is 2 << 8 on every channel */
@@ -881,8 +910,8 @@ static void b43_phy_lcn40_set_channel_tweaks(struct b43_wldev *dev, u16 freq,
 	b43_phy_set(dev, 0xa32, 0x1);
 	b43_phy_set(dev, 0x573, 0x8);
 	b43_phy_maskset(dev, 0x572, ~0xa0, 0x20);
-	b43_phy_lcn40_rewrite(dev, 0x4eb);
-	b43_phy_maskset(dev, 0x570, ~0x3000, 0x2000);
+	b43_phy_maskset(dev, 0x4eb, ~0x80, b43_is_40mhz(dev) ? 0x80 : 0);
+	b43_phy_maskset(dev, 0x570, ~0x3000, b43_is_40mhz(dev) ? 0 : 0x2000);
 	b43_phy_set(dev, 0x571, 0x8);
 	b43_radio_set(dev, 0x0ab, 0x2000);
 }
@@ -898,8 +927,13 @@ static void b43_phy_lcn40_chan_rf_setup(struct b43_wldev *dev)
 	b43_phy_set(dev, 0x577, 0xc0);
 	udelay(100);
 	b43_phy_mask(dev, 0x576, ~0xc00);
-	b43_radio_2065_rewrite(dev, 0x0ac);
-	b43_radio_write(dev, 0x0ad, 0x2);
+	if (b43_is_40mhz(dev)) {
+		b43_radio_set(dev, 0x0ac, 0x400);
+		b43_radio_write(dev, 0x0ad, 0);
+	} else {
+		b43_radio_2065_mod(dev, 0x0ac, 0x400, 0);
+		b43_radio_write(dev, 0x0ad, 0x2);
+	}
 	b43_phy_set(dev, 0x576, 0x1f);
 	b43_phy_set(dev, 0x577, 0x37);
 	b43_radio_set(dev, 0x07b, 0x4000);
@@ -1016,12 +1050,12 @@ static void b43_phy_lcn40_temp_sense(struct b43_wldev *dev)
 					    B43_SHM_SH_TXALLFRM);
 }
 
-static int b43_phy_lcn40_set_channel(struct b43_wldev *dev,
-				     struct ieee80211_channel *channel)
+/* The radio tunes to the center of the channel, at 40 MHz too */
+static int b43_phy_lcn40_set_channel(struct b43_wldev *dev)
 {
 	const struct r2065_chantab_e *ci;
-	u16 freq = channel->center_freq;
-	int ch;
+	u16 freq = dev->phy.chandef->center_freq1;
+	int ch, i;
 
 	ci = r2065_get_chantab_e(dev, freq);
 	if (!ci)
@@ -1035,12 +1069,9 @@ static int b43_phy_lcn40_set_channel(struct b43_wldev *dev,
 	b43_phy_lcn40_tune_pulse(dev);
 	b43_phy_lcn40_chan_setup(dev, ci);
 
-	b43_phy_lcn40_load_tx_filter(dev, b43_lcn40_tx_filter_regs[0],
-				     b43_lcn40tab_tx_filter_cck[ch == 14]);
-	b43_phy_lcn40_load_tx_filter(dev, b43_lcn40_tx_filter_regs[1],
-				     b43_lcn40tab_tx_filter_ofdm[0]);
-	b43_phy_lcn40_load_tx_filter(dev, b43_lcn40_tx_filter_regs[2],
-				     b43_lcn40tab_tx_filter_ofdm[1]);
+	for (i = 0; i < ARRAY_SIZE(b43_lcn40_tx_filter_regs); i++)
+		b43_phy_lcn40_load_tx_filter(dev, b43_lcn40_tx_filter_regs[i],
+					     b43_phy_lcn40_tx_filter(dev, i, ch));
 
 	b43_phy_lcn40_set_channel_tweaks(dev, freq, ci);
 	b43_phy_lcn40_chan_rf_setup(dev);
@@ -1359,7 +1390,7 @@ static void b43_phy_lcn40_txpwrtbl_iqlo_cal(struct b43_wldev *dev)
 		b43_phy_lcn40_set_tx_pwr_by_index(dev, save_idx);
 	b43_phy_write(dev, 0x682, save_682);
 	b43_phy_lcn40_load_tx_filter(dev, b43_lcn40_tx_filter_regs[1],
-				     b43_lcn40tab_tx_filter_ofdm[0]);
+				     b43_phy_lcn40_tx_filter(dev, 1, 0));
 }
 
 static void b43_phy_lcn40_papd_comp(struct b43_wldev *dev, bool enable)
@@ -2228,16 +2259,20 @@ static int b43_phy_lcn40_op_switch_channel(struct b43_wldev *dev,
 					   unsigned int new_channel)
 {
 	struct ieee80211_channel *channel = dev->wl->hw->conf.chandef.chan;
+	u16 cookie = new_channel;
 
 	if (b43_current_band(dev->wl) != NL80211_BAND_2GHZ ||
 	    channel->hw_value != new_channel)
 		return -EINVAL;
 
+	if (b43_is_40mhz(dev))
+		cookie = b43_phy_center_channel(dev) | B43_SHM_SH_CHAN_40MHZ;
+
 	/* channel_calibrate releases the clock */
 	if (dev->phy.lcn40->init_done)
 		bcmn_core_set_clockmode(dev->dev->bdev, BCMN_CLKMODE_FAST);
-	b43_shm_write16(dev, B43_SHM_SHARED, B43_SHM_SH_CHAN, new_channel);
-	return b43_phy_lcn40_set_channel(dev, channel);
+	b43_shm_write16(dev, B43_SHM_SHARED, B43_SHM_SH_CHAN, cookie);
+	return b43_phy_lcn40_set_channel(dev);
 }
 
 static unsigned int b43_phy_lcn40_op_get_default_chan(struct b43_wldev *dev)

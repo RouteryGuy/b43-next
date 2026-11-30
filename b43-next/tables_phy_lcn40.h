@@ -7,6 +7,7 @@ struct b43_wldev;
 /* The TX filters' coefficients, in the order of their registers */
 extern const u16 b43_lcn40tab_tx_filter_cck[2][16];
 extern const u16 b43_lcn40tab_tx_filter_ofdm[2][16];
+extern const u16 b43_lcn40tab_tx_filter_40mhz[3][16];
 extern const u16 b43_lcn40tab_tx_filter_iqcal[16];
 extern const u16 b43_lcn40tab_tx_filter_papd[16];
 
