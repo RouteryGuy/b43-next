@@ -114,10 +114,11 @@ Radio 0x40 after the first pass of the RC calibration, the filters' fields of
 for codes other than this board's 7 and 8, which b43-tools' pmap served it:
 0x40 is the first code less 4, the LPF's values are linear in the second.
 So do the PAPD's gain search, by steps of 3, 2 and 1, and its power window,
-inside the bounds wl's answers put it in. Its last entry's minimum is
-fitted, to a value inside the bounds the capture puts it in, and so is its
-search starting at half the hardware control's index; wl's choice of the
-index depends on that entry's other half too, which b43 does not follow. Around the idle TSSI
+inside the bounds wl's answers put it in. The index's search aims the last
+entry's power, I and Q, at 179², fitted inside (31939, 32309] from the
+capture's twelve tries and wl's answers to the changed ones: it goes up while
+the power stays at the aim or above and keeps the nearer of the last two;
+its start at half the hardware control's index is from the one capture. Around the idle TSSI
 estimate's dummy frame and each PAPD round wl holds the Bluetooth coexistence
 (0x6b4-0x6b8, 0x6f0), which b43 does not do: those are core ops, in the raw
 line only. wl's reads and

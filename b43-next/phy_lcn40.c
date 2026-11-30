@@ -1741,38 +1741,40 @@ static void b43_phy_lcn40_papd_round(struct b43_wldev *dev, u8 index,
 }
 
 /*
- * The amplitude of the PAPD table's last entry's I under which an index is
- * too high, fitted: the capture puts it in [166, 178)
+ * The power of the PAPD table's last entry wl aims the index at, fitted: the
+ * capture's entries and wl's answers to changed ones put it in (31939, 32309]
  */
-#define B43_LCN40_PAPD_LAST_I_MIN	172
+#define B43_LCN40_PAPD_LAST_PWR		(179 * 179)
 
-static bool b43_phy_lcn40_papd_try(struct b43_wldev *dev, u8 index, bool full)
+/* A whole calibration at index, the power of its table's last entry */
+static s32 b43_phy_lcn40_papd_try(struct b43_wldev *dev, u8 index, bool full)
 {
-	s32 last_i;
-	bool good;
+	s32 i, q;
 	u32 last;
 
 	b43_phy_lcn40_papd_round(dev, index, full);
 	last = b43_lcntab_read(dev, B43_LCNTAB32(0x18, 0x3f));
-	last_i = sign_extend32(last >> 12, 11);
-	good = last_i > B43_LCN40_PAPD_LAST_I_MIN;
-	b43_cal_report(dev, LCN40_CAL_PAPD_LAST, index, last_i, good);
-	return good;
+	i = sign_extend32(last >> 12, 11);
+	q = sign_extend32(last, 11);
+	b43_cal_report(dev, LCN40_CAL_PAPD_LAST, index, i, q,
+		       i * i + q * q >= B43_LCN40_PAPD_LAST_PWR);
+	return i * i + q * q;
 }
 
 /*
- * wl's search of the TX index for the PAPD: up by 3 from half the index the
- * hardware control was at while the last entry stays above its minimum,
- * back by 3, up by 1, back by 1, each step a whole calibration, the last
- * one the full one; then the control back on. That it starts at half the
- * index is from the one capture.
+ * wl's search of the TX index for the PAPD, each step a whole calibration,
+ * the last one the full one: from half the index the hardware control was
+ * at, up by 3 while the last entry's power stays at its aim or above, then
+ * the nearer to the aim of the last two, up by 1 the same way and again the
+ * nearer; then the control back on. That it starts at half the index is
+ * from the one capture.
  */
 static void b43_phy_lcn40_papd_cal(struct b43_wldev *dev)
 {
 	static const u8 steps[] = { 3, 1 };
 	struct b43_phy_lcn40 *lcn40 = dev->phy.lcn40;
 	u8 save_idx, index;
-	bool good;
+	s32 pwr, prev;
 	int i;
 
 	b43_cal_begin(dev, B43_CAL_PAPD);
@@ -1783,16 +1785,22 @@ static void b43_phy_lcn40_papd_cal(struct b43_wldev *dev)
 	b43_phy_lcn40_rewrite(dev, 0x682);
 
 	index = save_idx / 2;
-	good = b43_phy_lcn40_papd_try(dev, index, false);
+	pwr = b43_phy_lcn40_papd_try(dev, index, false);
 	for (i = 0; i < ARRAY_SIZE(steps); i++) {
-		while (good && index + steps[i] < 128) {
+		prev = pwr;
+		while (pwr >= B43_LCN40_PAPD_LAST_PWR &&
+		       index + steps[i] < 128) {
+			prev = pwr;
 			index += steps[i];
-			good = b43_phy_lcn40_papd_try(dev, index, false);
+			pwr = b43_phy_lcn40_papd_try(dev, index, false);
 		}
-		if (index >= steps[i])
+		if (index >= steps[i] &&
+		    !(pwr < B43_LCN40_PAPD_LAST_PWR &&
+		      prev >= B43_LCN40_PAPD_LAST_PWR &&
+		      prev + pwr >= 2 * B43_LCN40_PAPD_LAST_PWR))
 			index -= steps[i];
-		good = b43_phy_lcn40_papd_try(dev, index,
-					      i == ARRAY_SIZE(steps) - 1);
+		pwr = b43_phy_lcn40_papd_try(dev, index,
+					     i == ARRAY_SIZE(steps) - 1);
 	}
 	b43_cal_report(dev, LCN40_CAL_PAPD_IDX, save_idx / 2, index);
 	b43_cal_report_values(dev, LCN40_CAL_PAPD, lcn40->papd_table,
@@ -2411,7 +2419,7 @@ B43_CAL_TABLE(b43_phy_lcn40_cal_entries) = {
 	B43_CAL_ENTRY(LCN40_CAL_PAPD_VALID, PAPD, "valid", SAMPLED, 24,
 		      B43_CAL_U(index), B43_CAL_XV(valid, 4, 4)),
 	B43_CAL_ENTRY(LCN40_CAL_PAPD_LAST, PAPD, "last", EVALUATED, 24,
-		      B43_CAL_U(index), B43_CAL_S(last_i), B43_CAL_U(good)),
+		      B43_CAL_U(index), B43_CAL_S(i), B43_CAL_S(q), B43_CAL_U(good)),
 	B43_CAL_ENTRY(LCN40_CAL_PAPD_IDX, PAPD, "index", COMPUTED, 3,
 		      B43_CAL_U(start), B43_CAL_U(index)),
 	B43_CAL_ENTRY(LCN40_CAL_PAPD, PAPD, "table", COMPUTED, 1,
