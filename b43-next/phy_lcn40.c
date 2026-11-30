@@ -539,9 +539,13 @@ static void b43_phy_lcn40_tx_pwr_ctl_init(struct b43_wldev *dev)
 	b43_phy_lcn40_set_tx_pwr_ctrl(dev, B43_LCN_TX_PWR_CTRL_HW);
 }
 
+/* 0xa57's two RX gains as wl sets them up, before the watchdog's adjustment */
+#define B43_LCN40_A57_LO	0x61
+#define B43_LCN40_A57_HI	0x63
+
 /*
- * The RF overrides cleared, then the TX gains of index 40. What wl reads
- * 0x550, 0xa53 and 0xa52 for is not known.
+ * The RF overrides cleared, the TX gains of index 40, then the RX gains. wl
+ * reads 0x550, 0xa53 and 0xa52 and uses none of them.
  */
 static void b43_phy_lcn40_baseband_init(struct b43_wldev *dev)
 {
@@ -574,14 +578,14 @@ static void b43_phy_lcn40_baseband_init(struct b43_wldev *dev)
 	b43_phy_lcn40_rewrite(dev, 0x448);
 	b43_phy_lcn40_set_tx_pwr_by_index(dev, 40);
 
-	b43_phy_lcn40_rewrite(dev, 0x472);
+	b43_phy_maskset(dev, 0x472, 0xff00, 0x46);
 	b43_phy_read_log(dev, 0x550);
 	b43_phy_read_log(dev, 0xa53);
 	b43_phy_read_log(dev, 0xa52);
-	b43_phy_lcn40_rewrite(dev, 0x472);
-	b43_phy_lcn40_rewrite(dev, 0x432);
-	b43_phy_lcn40_rewrite(dev, 0xa57);
-	b43_phy_set(dev, 0xa57, 0x200);
+	b43_phy_maskset(dev, 0x472, 0xff00, 0x46);
+	b43_phy_maskset(dev, 0x432, 0xff00, 0xaf);
+	b43_phy_maskset(dev, 0xa57, 0xff00, B43_LCN40_A57_LO);
+	b43_phy_maskset(dev, 0xa57, 0xff, B43_LCN40_A57_HI << 8);
 }
 
 /* The RC calibration's codes, by pass */
@@ -1896,10 +1900,6 @@ static void b43_phy_lcn40_periodic_cal(struct b43_wldev *dev)
 	b43_phy_lcn40_papd_cal(dev);
 }
 
-/* 0xa57's two RX gains as wl sets them up, before the watchdog's adjustment */
-#define B43_LCN40_A57_LO	0x61
-#define B43_LCN40_A57_HI	0x63
-
 /*
  * What wl sets after its calibrations, mostly the RX path's gains, from this
  * board on channel 1 alone: what of it depends on the channel, the board or
@@ -1991,17 +1991,29 @@ static u16 b43_phy_lcn40_shm_blk(struct b43_wldev *dev)
 }
 
 /*
+ * The sum of the first and third sense values above which wl writes 0xa53
+ * and 0xa52 their hot values, fitted: the capture's sums put it in
+ * [241, 251). wl writes neither for a sum far out of them (418 or -94).
+ */
+#define B43_LCN40_SENSE_HOT	246
+
+/*
  * What wl sets after its calibrations and after every channel switch: the
- * RX gains, a tune pulse and a sense, then 0x440's pulses with 0x4e6's bit 0,
- * and word 18 of the microcode's TX power block
+ * RX gains, a tune pulse and a sense, 0xa53 and 0xa52 by it, then 0x440's
+ * pulses with 0x4e6's bit 0, and word 18 of the microcode's TX power block
  */
 static void b43_phy_lcn40_rx_setup(struct b43_wldev *dev)
 {
+	struct b43_phy_lcn40 *lcn40 = dev->phy.lcn40;
+	bool hot;
+
 	b43_phy_lcn40_rx_gain_setup(dev);
 	b43_phy_lcn40_tune_pulse(dev);
 	b43_phy_lcn40_temp_sense(dev);
-	b43_phy_lcn40_rewrite(dev, 0xa53);
-	b43_phy_lcn40_rewrite(dev, 0xa52);
+	hot = (lcn40->sense[0] & 0x1ff) + (lcn40->sense[2] & 0x1ff) >
+	      B43_LCN40_SENSE_HOT;
+	b43_phy_maskset(dev, 0xa53, 0xff00, hot ? 0xfb : 0xfd);
+	b43_phy_maskset(dev, 0xa52, ~0x1fe0, hot ? 0x1f60 : 0x1fa0);
 	b43_phy_set(dev, 0x4e6, 0x1);
 	b43_phy_lcn40_pulse_440(dev);
 	b43_phy_mask(dev, 0x4e6, ~0x1);
