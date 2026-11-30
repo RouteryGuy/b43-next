@@ -18,6 +18,7 @@ struct b43_wldev *lcn_dev;
 
 void b43err(struct b43_wl *w, const char *fmt, ...) { lcn_log(fmt); }
 void b43err_restart(struct b43_wl *w, const char *fmt, ...) { lcn_log(fmt); }
+void b43warn(struct b43_wl *w, const char *fmt, ...) { lcn_log(fmt); }
 void b43dbg(struct b43_wl *w, const char *fmt, ...) { }
 void b43info(struct b43_wl *w, const char *fmt, ...) { }
 void __const_udelay(unsigned long xloops) { }
