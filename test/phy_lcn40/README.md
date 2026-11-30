@@ -91,6 +91,29 @@ RX gain's step the watchdog left (`LCN_TSSI_IDX`, `LCN_RXGAIN_ADJ`): 154 at
 them, 0x31fb and 0x1f78 above a sum, 0x31fd and 0x1fb8 below. After that
 calibration wl writes back its new results.
 
+## 40 MHz
+
+Three qemu-vfio captures of another wl as an AP on the same board, in one
+guest, decoded by `mmio2ops --format qemu-vfio`: the attach and an up at
+40 MHz on channel 3 (secondary above), then an up on channel 9 (secondary
+below), then one at 20 MHz on channel 3. Its microcode is 986.137, not
+832.127, and its ccode IT, not XT. The 20 MHz up tells what changes with
+the width from what changes with the driver, against the attach capture
+above; b43 follows the width's changes only. They are not in
+b43-next-traces yet.
+
+Flow `full` with `LCN_BW=40` (`LCN_SEC=-1` for the secondary below), on the
+first up, from its first PHY operation to the op before its first MAC
+enable, `--min-block 8 --gap-tol 2` (2026-11-30): 18686/19535 = 95.65%
+PHY+radio. The rest is the driver's: a pulse of 0x44a's bit 6 before each
+sense setup, two reads of radio 0x099 in the RF setup, no switch table in
+the PAPD rounds, no 0xa6d and 0x572 after the RX gains, no 0x44c bit 2 at
+the init's end and the order of two reads of 0x4ab; and the locale's: the
+TX power target, 56 on every channel, and the rates' offsets. The second
+up is the driver's warm up, the RC calibration's codes and the TX I/Q-LO's
+coefficients reused, which b43 does not do; its channel switch on center 7
+is wl's.
+
 ## The watchdog
 
 The PHY's part of wl's 1 s watchdog, which it skips while scanning, every
@@ -134,8 +157,9 @@ wl's do only once b43 counts its flush as wl does.
 ## Environment
 
 `LCN_NVRAM` (the board's nvram: its board flags, 2.4 GHz RSSI, PA and
-per-rate power parameters), `LCN_CHANNEL` (flow `switch`'s channel, 1-14,
-default 1), `LCN_PRIME=FLOW:FIRST:LAST` (a flow on its own window first, whose
+per-rate power parameters), `LCN_CHANNEL` (flow `full`'s and `switch`'s
+channel, 1-14, default 1), `LCN_BW` (20 or 40) and `LCN_SEC` (the secondary
+channel at 40 MHz, 1 above or -1 below), `LCN_PRIME=FLOW:FIRST:LAST` (a flow on its own window first, whose
 ops are dropped: `full` on the init's for `switch`), `LCN_TSSI_IDX` and
 `LCN_RXGAIN_ADJ` (the control's start index and the RX gain's step, for
 `switch` and `watchdog`), `LCN_TSSI_TX_CNT`, `LCN_RXGAIN_CNT` (-1 before the
