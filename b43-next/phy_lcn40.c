@@ -40,14 +40,6 @@ enum {
  */
 static int b43_phy_lcn40_op_allocate(struct b43_wldev *dev)
 {
-	/*
-	 * The antenna switch table b43 writes is wl's for the HP 2230, whose
-	 * swctrlmap_2g this is; wl builds it from that map, by a rule one
-	 * board does not show
-	 */
-	static const u32 hp2230_swctrlmap_2g[] = {
-		0x04000400, 0x080c0c08, 0x00040400, 0, 0x2ff,
-	};
 	const struct ssbn_sprom *sprom = dev->dev->bus_sprom;
 	u8 rev = sprom->revision;
 
@@ -56,12 +48,10 @@ static int b43_phy_lcn40_op_allocate(struct b43_wldev *dev)
 		       "not starting without the board's values\n", rev);
 		return -ENODEV;
 	}
-	BUILD_BUG_ON(sizeof(hp2230_swctrlmap_2g) !=
-		     sizeof(sprom->swctrlmap_2g));
-	if (memcmp(sprom->swctrlmap_2g, hp2230_swctrlmap_2g,
-		   sizeof(hp2230_swctrlmap_2g)))
-		b43warn(dev->wl, "LCN40-PHY: swctrlmap_2g is not the HP 2230's, "
-			"whose antenna switch table b43 writes\n");
+	if ((sprom->swctrlmap_2g[4] >> 8 & 0xff) != 2)
+		b43warn(dev->wl, "LCN40-PHY: swctrlmap_2g's last word is %#x: "
+			"b43's antenna switch table follows only a byte 1 of 2\n",
+			sprom->swctrlmap_2g[4]);
 	dev->phy.lcn40 = kzalloc_obj(*dev->phy.lcn40);
 	return dev->phy.lcn40 ? 0 : -ENOMEM;
 }
@@ -1657,7 +1647,7 @@ static void b43_phy_lcn40_papd_round(struct b43_wldev *dev, u8 index,
 	b43_phy_mask(dev, 0x49c, ~0x1);
 	b43_phy_set(dev, 0x577, 0x1);
 	b43_phy_lcn40_rewrite(dev, 0x576);
-	b43_phy_lcn40_rewrite(dev, 0x4e2);
+	b43_lcn40tab_write_0x4e2(dev);
 	b43_lcn40tab_load_sw_ctl(dev);
 	b43_phy_set(dev, 0x44d, 0x2000);
 	b43_phy_set(dev, 0x44c, 0x800);
@@ -1728,7 +1718,7 @@ static void b43_phy_lcn40_papd_round(struct b43_wldev *dev, u8 index,
 		b43_radio_write(dev, b43_lcn40_papd_radio_regs[i], save_rf[i]);
 	for (i = 0; i < ARRAY_SIZE(b43_lcn40_papd_phy_regs); i++)
 		b43_phy_write(dev, b43_lcn40_papd_phy_regs[i], save_phy[i]);
-	b43_phy_lcn40_rewrite(dev, 0x4e2);
+	b43_lcn40tab_write_0x4e2(dev);
 	b43_lcn40tab_load_sw_ctl(dev);
 	for (i = 0; i < 16; i++)
 		b43_phy_write(dev, b43_lcn40_tx_filter_regs[1][i],

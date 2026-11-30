@@ -274,20 +274,6 @@ static const u8 b43_lcn40tab_tx_bbmult[B43_LCNTAB_TX_GAIN_SIZE] = {
 	0x40, 0x3e, 0x3d, 0x3c, 0x41, 0x3f, 0x3d, 0x42,
 };
 
-static const u16 b43_lcn40tab_sw_ctl[] = {
-	0x0000, 0x0004, 0x0008, 0x000c, 0x0000, 0x0004,
-	0x0000, 0x0004, 0x0000, 0x0004, 0x0008, 0x000c,
-	0x0000, 0x0004, 0x0000, 0x0004, 0x0000, 0x0000,
-	0x0008, 0x0008, 0x0000, 0x0000, 0x0000, 0x0000,
-	0x0000, 0x0000, 0x0008, 0x0008, 0x0000, 0x0000,
-	0x0000, 0x0000, 0x0004, 0x0000, 0x000c, 0x0008,
-	0x0000, 0x0004, 0x0000, 0x0004, 0x0004, 0x0000,
-	0x000c, 0x0008, 0x0000, 0x0004, 0x0000, 0x0004,
-	0x0004, 0x0004, 0x000c, 0x000c, 0x0000, 0x0000,
-	0x0000, 0x0000, 0x0004, 0x0004, 0x000c, 0x000c,
-	0x0000, 0x0000, 0x0000, 0x0000,
-};
-
 /* wl's coefficients, none of brcmsmac's LCN-PHY's types */
 const u16 b43_lcn40tab_tx_filter_cck[2][16] = {
 	{ 1, 360, 1884, 149, 1874, 149, 752, 1720,
@@ -381,9 +367,49 @@ static void b43_lcn40tab_load_rfpower(struct b43_wldev *dev)
 	b43_lcn40tab_txpwr_write(dev, 0x240, 1, tab);
 }
 
+/* 0x4e2, which wl writes with the low byte of swctrlmap_2g's last word */
+void b43_lcn40tab_write_0x4e2(struct b43_wldev *dev)
+{
+	b43_phy_maskset(dev, 0x4e2, ~0x3ff,
+			dev->dev->bus_sprom->swctrlmap_2g[4] & 0xff);
+}
+
+/*
+ * The antenna switch table, as wl builds it from swctrlmap_2g: eight groups
+ * of eight entries, each pair from a byte of a 16-bit half of the map (the
+ * low halves of words 2 and 1, both halves of word 0), which byte by the
+ * group, and some groups with a byte of word 3 or'ed in. That is wl's table
+ * when byte 1 of word 4 is 2, the HP 2230's; see b43_phy_lcn40_op_allocate().
+ */
 void b43_lcn40tab_load_sw_ctl(struct b43_wldev *dev)
 {
-	lcn40tab_upload(dev, B43_LCNTAB16(0x0f, 0), b43_lcn40tab_sw_ctl);
+	static const u8 pair_a[8][2] = {
+		{ 0, 1 }, { 0, 1 }, { 0, 0 }, { 0, 0 },
+		{ 1, 0 }, { 1, 0 }, { 1, 1 }, { 1, 1 },
+	};
+	static const u8 pair_b[8][2] = {
+		{ 0, 1 }, { 0, 1 }, { 0, 0 }, { 0, 0 },
+		{ 0, 1 }, { 0, 1 }, { 0, 0 }, { 0, 0 },
+	};
+	/* The byte of word 3 each group or's in, -1 for none */
+	static const s8 word3_byte[8] = { -1, -1, 0, 2, -1, -1, 1, 2 };
+	const u32 *map = dev->dev->bus_sprom->swctrlmap_2g;
+	const u16 half[4] = { map[2], map[1], map[0], map[0] >> 16 };
+	u16 tab[64];
+	int g, p, j;
+
+	for (g = 0; g < 8; g++) {
+		u8 or = word3_byte[g] < 0 ? 0 : map[3] >> (8 * word3_byte[g]);
+
+		for (p = 0; p < 4; p++) {
+			const u8 *pair = p < 2 ? pair_a[g] : pair_b[g];
+
+			for (j = 0; j < 2; j++)
+				tab[8 * g + 2 * p + j] =
+					(u8)(half[p] >> (8 * pair[j])) | or;
+		}
+	}
+	b43_lcntab_write_bulk(dev, B43_LCNTAB16(0x0f, 0), ARRAY_SIZE(tab), tab);
 }
 
 void b43_phy_lcn40_tables_init(struct b43_wldev *dev)
@@ -407,8 +433,7 @@ void b43_phy_lcn40_tables_init(struct b43_wldev *dev)
 	lcn40tab_upload(dev, B43_LCNTAB32(0x0b, 0), b43_lcn40tab_0x0b);
 
 	b43_lcn40tab_load_tx_gain(dev);
-	b43_phy_maskset(dev, 0x4e2, ~0x3ff,
-			dev->dev->bus_sprom->swctrlmap_2g[4] & 0xff);
+	b43_lcn40tab_write_0x4e2(dev);
 	b43_lcn40tab_load_sw_ctl(dev);
 	b43_lcn40tab_load_rfpower(dev);
 	/* The PAPD compensation table cleared */
