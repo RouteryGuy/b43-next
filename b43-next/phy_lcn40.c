@@ -448,12 +448,13 @@ static void b43_phy_lcn40_dummy_tx(struct b43_wldev *dev)
 
 /*
  * As the LCN-PHY's: the TSSI of a frame sent at index 127 with no baseband
- * gain. The field of
- * 0x4d0 the LCN-PHY's TSSI setup sets to 0x1f8, wl sets to 0x1d3 here.
+ * gain. The field of 0x4d0 the LCN-PHY's TSSI setup sets to 0x1f8 (-8), wl
+ * sets to the SROM's CCK power offset less 56 here.
  */
 static void b43_phy_lcn40_idle_tssi_est(struct b43_wldev *dev)
 {
 	static const u16 save_regs[] = { 0x410, 0x4de, 0x4e6, 0x4e5 };
+	const struct ssbn_sprom *sprom = dev->dev->bus_sprom;
 	u16 save_ctrl = b43_phy_read(dev, 0x4a4) & B43_LCN_TX_PWR_CTRL_MASK;
 	u8 save_idx = b43_phy_lcn40_get_current_tx_pwr_idx(dev);
 	u16 save_rf[2], save[ARRAY_SIZE(save_regs)];
@@ -497,7 +498,8 @@ static void b43_phy_lcn40_idle_tssi_est(struct b43_wldev *dev)
 
 	b43_radio_maskset(dev, 0x0c6, 0, save_rf[0]);
 	b43_radio_maskset(dev, 0x0c7, 0, save_rf[1]);
-	b43_phy_maskset(dev, 0x4d0, (u16)~(0x1ff << 6), 0x1d3 << 6);
+	b43_phy_maskset(dev, 0x4d0, (u16)~(0x1ff << 6),
+			((sprom->cckpwroffset - 56) & 0x1ff) << 6);
 	for (i = 0; i < ARRAY_SIZE(save_regs); i++)
 		b43_phy_write(dev, save_regs[i], save[i]);
 }
@@ -2293,12 +2295,17 @@ static const struct b43_ppr_locale b43_lcn40_locale_cck[] = {
 
 /* The OFDM and MCS rates' backoff, as the LCN-PHY's */
 #define B43_LCN40_TX_PWR_BACKOFF	4
+/*
+ * The CCK rates' offset over their power, the HP 2230's: no SROM word wl
+ * reads moves it, its CCK power offset included
+ */
+#define B43_LCN40_CCK_OFFSET		22
 /* The target wl writes on every channel of the capture */
 #define B43_LCN40_TX_PWR_TARGET		36
 
 /*
- * The LCN-PHY's offsets from the SROM's rev 9 rates, at wl's fixed target:
- * the CCK rates without the backoff, and with the SROM's offset of theirs
+ * The LCN-PHY's offsets from the SROM's rev 9 rates, at wl's fixed target,
+ * the CCK rates without the backoff
  */
 static enum b43_txpwr_result
 b43_phy_lcn40_op_recalc_txpower(struct b43_wldev *dev, bool ignore_tssi)
@@ -2326,7 +2333,7 @@ b43_phy_lcn40_op_recalc_txpower(struct b43_wldev *dev, bool ignore_tssi)
 		cck = b43_ppr_get_cck(&ppr, i);
 		if (limit)
 			cck = min(cck, limit);
-		offset[i] = target - cck + 2 * sprom->cckpwroffset;
+		offset[i] = target - cck + B43_LCN40_CCK_OFFSET;
 	}
 
 	limit = b43_ppr_locale_limit(b43_lcn40_locale_ofdm,
