@@ -89,16 +89,23 @@ static void fill_sprom(void)
 	sprom.cckbw202gpo = lcn_nvram("cckbw202gpo", 0);
 	sprom.legofdmbw202gpo = lcn_nvram("legofdmbw202gpo", 0);
 	sprom.mcsbw202gpo = lcn_nvram("mcsbw202gpo", 0);
+	sprom.mcsbw402gpo = lcn_nvram("mcsbw402gpo", 0);
 	sprom.cckpwroffset = lcn_nvram("cckPwrOffset", 0);
 	for (i = 0; i < ARRAY_SIZE(sprom.swctrlmap_2g); i++)
 		sprom.swctrlmap_2g[i] = lcn_nvram_at("swctrlmap_2g", i, 0);
 }
 
+/* LCN_BW=40 puts the secondary channel above, or below with LCN_SEC=-1 */
 static void set_channel(int ch)
 {
+	bool bw40 = lcn_env("LCN_BW", 20) == 40;
+
 	chan.hw_value = ch;
 	chan.center_freq = ch == 14 ? 2484 : 2407 + 5 * ch;
-	hw.conf.chandef.center_freq1 = chan.center_freq;
+	hw.conf.chandef.width = bw40 ? NL80211_CHAN_WIDTH_40 :
+				       NL80211_CHAN_WIDTH_20;
+	hw.conf.chandef.center_freq1 = chan.center_freq +
+				       (bw40 ? 10 * lcn_env("LCN_SEC", 1) : 0);
 	wldev.phy.channel = ch;
 	wldev.phy.chandef = &hw.conf.chandef;
 }
@@ -110,7 +117,6 @@ static struct b43_wldev *setup(void)
 		return lcn_dev;
 
 	hw.conf.chandef.chan = &chan;
-	hw.conf.chandef.width = NL80211_CHAN_WIDTH_20;
 	wl.hw = &hw;
 
 	agent_ops.aread32 = agent_read32;
@@ -158,9 +164,10 @@ int lcn_run_flow(const char *name)
 		 * What b43 runs of the PHY from its init to the BSS up: the
 		 * analog switch of b43_wireless_core_reset() and of
 		 * b43_phy_bringup(), then b43_phy_init(), and the TX power
-		 * check of mac80211's first config. wl's init tunes channel 1.
+		 * check of mac80211's first config, on LCN_CHANNEL: wl's init
+		 * tunes channel 1 at the attach, the AP's at its up.
 		 */
-		set_channel(1);
+		set_channel(lcn_env("LCN_CHANNEL", 1));
 		dev->phy.chandef = NULL;
 		dev->phy.do_full_init = true;
 		dev->phy.ops->switch_analog(dev, true);
