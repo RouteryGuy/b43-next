@@ -739,7 +739,10 @@ static void b43_radio_2065_write_pll(struct b43_wldev *dev, u16 freq,
 
 	do_div(pll, 320);
 	do_div(div, 5);
-	b43_radio_2065_mod(dev, 0x093, round ? 0x7f0 : 0x3f0, (r093 / 4) << 4);
+	if (round)
+		b43_radio_2065_mod(dev, 0x093, 0x7ff0, 0x7000 | (r093 / 4) << 4);
+	else
+		b43_radio_2065_mod(dev, 0x093, 0x3f0, (r093 / 4) << 4);
 	if (round) {
 		b43_radio_write(dev, 0x09a, pll >> 16);
 		b43_radio_write(dev, 0x09b, pll & 0xffff);
@@ -756,17 +759,17 @@ static void b43_radio_2065_write_pll(struct b43_wldev *dev, u16 freq,
 static void b43_radio_2065_tune(struct b43_wldev *dev, u16 freq,
 				const struct r2065_chantab_e *ci)
 {
-	b43_radio_2065_rewrite(dev, 0x07e);
-	b43_radio_2065_mod(dev, 0x095, 0x7, 0x5);
-	b43_radio_2065_rewrite(dev, 0x096);
+	b43_radio_mask(dev, 0x07e, ~0x1);
+	b43_radio_2065_mod(dev, 0x095, 0xff, 0x5);
+	b43_radio_2065_mod(dev, 0x096, 0x1f00, 0x700);
 	b43_radio_2065_rewrite(dev, 0x096);
 	b43_radio_2065_write_pll(dev, freq, true);
-	b43_radio_2065_mod(dev, 0x08c, 0x13, 0x2);
+	b43_radio_2065_mod(dev, 0x08c, 0x3f, 0xe);
 	b43_radio_2065_mod(dev, 0x08c, 0xb00, 0x100);
-	b43_radio_2065_mod(dev, 0x08b, 0xb, 0x1);
-	b43_radio_set(dev, 0x08a, 0xa);
+	b43_radio_2065_mod(dev, 0x08b, 0x3f, 0x5);
+	b43_radio_set(dev, 0x08a, 0x1f);
 	b43_radio_set(dev, 0x08a, 0xa00);
-	b43_radio_set(dev, 0x089, 0xa);
+	b43_radio_set(dev, 0x089, 0x1f);
 	b43_radio_set(dev, 0x089, 0xa00);
 	b43_radio_2065_mod(dev, 0x088, 0x1f, ci->r088[0]);
 	b43_radio_2065_mod(dev, 0x088, 0x20, ci->r088[0]);
