@@ -165,6 +165,9 @@ void b43_ppr_load_sprom_r8_40(struct b43_ppr *ppr,
 			      bool bw40po);
 u8 b43_ppr_load_sprom_r9(struct b43_ppr *ppr, const struct ssbn_sprom *sprom,
 			 enum b43_band band, u8 coremask);
+void b43_ppr_load_sprom_r9_40(struct b43_ppr *ppr,
+			      const struct ssbn_sprom *sprom,
+			      enum b43_band band, u8 maxp);
 
 unsigned int b43_ppr_sprom_r11_subband(u16 chan, enum nl80211_chan_width width);
 bool b43_ppr_sprom_r11_has_subband_po(const struct ssbn_sprom *sprom);

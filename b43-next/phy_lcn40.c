@@ -2381,8 +2381,9 @@ static u8 b43_phy_lcn40_reachable_target(struct b43_wldev *dev, int target)
 }
 
 /*
- * The LCN-PHY's offsets from the SROM's rev 9 rates, at wl's fixed target,
- * the CCK rates without the backoff; then the target within the PA's reach
+ * The LCN-PHY's offsets from the SROM's rev 9 rates of the channel's width,
+ * at wl's fixed target, the CCK rates without the backoff; then the target
+ * within the PA's reach
  */
 static enum b43_txpwr_result
 b43_phy_lcn40_op_recalc_txpower(struct b43_wldev *dev, bool ignore_tssi)
@@ -2391,12 +2392,16 @@ b43_phy_lcn40_op_recalc_txpower(struct b43_wldev *dev, bool ignore_tssi)
 	struct b43_phy_lcn40 *lcn40 = phy->lcn40;
 	const struct ssbn_sprom *sprom = dev->dev->bus_sprom;
 	struct ieee80211_channel *chan = phy->chandef->chan;
-	u8 target = B43_LCN40_TX_PWR_TARGET, limit, cck;
+	bool bw40 = b43_is_40mhz(dev);
+	enum b43_ppr_bw bw = bw40 ? B43_PPR_BW_40 : B43_PPR_BW_20;
+	u8 target = B43_LCN40_TX_PWR_TARGET, limit, cck, maxp;
 	s8 offset[B43_LCN_TX_PWR_RATES];
 	struct b43_ppr ppr;
 	unsigned int i;
 
-	b43_ppr_load_sprom_r9(&ppr, sprom, B43_BAND_2G, 0x1);
+	maxp = b43_ppr_load_sprom_r9(&ppr, sprom, B43_BAND_2G, 0x1);
+	if (bw40)
+		b43_ppr_load_sprom_r9_40(&ppr, sprom, B43_BAND_2G, maxp);
 	if (chan->max_power)
 		b43_ppr_apply_max(&ppr, max_t(int, INT_TO_Q52(chan->max_power) -
 					     sprom->antenna_gain.a0, 0));
@@ -2421,10 +2426,10 @@ b43_phy_lcn40_op_recalc_txpower(struct b43_wldev *dev, bool ignore_tssi)
 	b43_ppr_add(&ppr, -B43_LCN40_TX_PWR_BACKOFF);
 	for (i = 0; i < B43_PPR_OFDM_RATES; i++)
 		offset[B43_PPR_CCK_RATES + i] = target -
-			b43_ppr_get_ofdm(&ppr, B43_PPR_BW_20, B43_PPR_SISO, i);
+			b43_ppr_get_ofdm(&ppr, bw, B43_PPR_SISO, i);
 	for (i = 0; i < 8; i++)
 		offset[B43_PPR_CCK_RATES + B43_PPR_OFDM_RATES + i] = target -
-			b43_ppr_get_mcs(&ppr, B43_PPR_BW_20, B43_PPR_SISO, i);
+			b43_ppr_get_mcs(&ppr, bw, B43_PPR_SISO, i);
 
 	target = b43_phy_lcn40_reachable_target(dev, target);
 
