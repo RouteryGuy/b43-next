@@ -329,7 +329,7 @@ void lcn_core(const char *fn)
 		core_calls[i].n++;
 }
 
-long lcn_nvram(const char *name, long dflt)
+long lcn_nvram_at(const char *name, int i, long dflt)
 {
 	char line[256];
 	size_t n = strlen(name);
@@ -344,13 +344,21 @@ long lcn_nvram(const char *name, long dflt)
 			p = strchr(line, ':');
 		p = p ? p + 1 : line;
 		if (!strncmp(p, name, n) && p[n] == '=') {
-			v = strtol(p + n + 1, NULL, 0);
+			for (p += n + 1; p && i; i--)
+				p = strchr(p, ',') ? strchr(p, ',') + 1 : NULL;
+			if (p)
+				v = strtol(p, NULL, 0);
 			break;
 		}
 	}
 	if (f)
 		fclose(f);
 	return v;
+}
+
+long lcn_nvram(const char *name, long dflt)
+{
+	return lcn_nvram_at(name, 0, dflt);
 }
 
 /*

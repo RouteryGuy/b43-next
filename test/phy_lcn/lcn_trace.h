@@ -24,6 +24,8 @@ unsigned short lcn_shm_read16(unsigned short offset);
 void lcn_log(const char *what);
 /* An nvram variable of the board as a number, or dflt if it has none. */
 long lcn_nvram(const char *name, long dflt);
+/* Element i of an nvram variable that is a list, or dflt. */
+long lcn_nvram_at(const char *name, int i, long dflt);
 /* An environment variable as a number, or dflt. */
 long lcn_env(const char *name, long dflt);
 /* A call into b43's core, which the harness does not compile. */

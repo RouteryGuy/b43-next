@@ -71,6 +71,7 @@ static void core_write32(struct bcmn_device *c, u16 offset, u32 value)
 static void fill_sprom(void)
 {
 	long bf = lcn_nvram("boardflags", 0), bf2 = lcn_nvram("boardflags2", 0);
+	int i;
 
 	sprom.revision = lcn_nvram("sromrev", 0);
 	sprom.board_rev = lcn_nvram("boardrev", 0);
@@ -89,6 +90,8 @@ static void fill_sprom(void)
 	sprom.legofdmbw202gpo = lcn_nvram("legofdmbw202gpo", 0);
 	sprom.mcsbw202gpo = lcn_nvram("mcsbw202gpo", 0);
 	sprom.cckpwroffset = lcn_nvram("cckPwrOffset", 0);
+	for (i = 0; i < ARRAY_SIZE(sprom.swctrlmap_2g); i++)
+		sprom.swctrlmap_2g[i] = lcn_nvram_at("swctrlmap_2g", i, 0);
 }
 
 static void set_channel(int ch)
