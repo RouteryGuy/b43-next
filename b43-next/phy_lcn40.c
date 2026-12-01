@@ -844,7 +844,7 @@ static void b43_phy_lcn40_chan_setup(struct b43_wldev *dev,
 		b43_phy_maskset(dev, 0x4f2, ~0x700, 0x400);
 		return;
 	}
-	b43_phy_maskset(dev, 0x4eb, ~0x1c, 0x18);
+	b43_phy_maskset(dev, 0x4eb, ~0x3f, 0x1b);
 	b43_phy_maskset(dev, 0x4f2, ~0x700, 0x300);
 	b43_phy_maskset(dev, 0x60a, ~0x1e, 0x8);
 	b43_lcntab_write(dev, B43_LCNTAB16(0x8, 5), 0x4);
