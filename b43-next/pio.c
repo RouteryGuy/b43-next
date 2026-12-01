@@ -520,6 +520,10 @@ int b43_pio_tx(struct b43_wldev *dev, struct sk_buff *skb)
 		b43warn(dev->wl, "PIO: TX packet longer than queue.\n");
 		goto out;
 	}
+	if (q->stopped) {
+		err = -ENOSPC;
+		goto out;
+	}
 	if (unlikely(q->free_packet_slots == 0)) {
 		err = -ENOBUFS;
 		b43warn(dev->wl, "PIO: TX packet overflow.\n");
@@ -529,8 +533,7 @@ int b43_pio_tx(struct b43_wldev *dev, struct sk_buff *skb)
 
 	if (total_len > (q->buffer_size - q->buffer_used)) {
 		/* Not enough memory on the queue. */
-		err = -EBUSY;
-		b43_stop_queue(dev, skb_get_queue_mapping(skb));
+		err = -ENOSPC;
 		q->stopped = true;
 		goto out;
 	}
@@ -594,10 +597,12 @@ void b43_pio_handle_txstatus(struct b43_wldev *dev,
 	pack->skb = NULL;
 	list_add(&pack->list, &q->packets_list);
 
-	if (q->stopped) {
+	q->stopped = false;
+	if (dev->wl->tx_queue_stopped[q->queue_prio])
+		dev->wl->tx_queue_stopped[q->queue_prio] = false;
+	else
 		b43_wake_queue(dev, q->queue_prio);
-		q->stopped = false;
-	}
+	ieee80211_queue_work(dev->wl->hw, &dev->wl->tx_work);
 }
 
 /* Returns whether we should fetch another frame. */
