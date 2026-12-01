@@ -3226,6 +3226,13 @@ void b43_mac_switch_freq(struct b43_wldev *dev, u8 spurmode)
 			b43_write16(dev, B43_MMIO_TSF_CLK_FRAC_HIGH, 0x8);
 			break;
 		}
+	} else if (dev->phy.type == B43_PHYTYPE_LCN40) {
+		/*
+		 * 97 MHz, the BCM43142's 485 MHz PLL over 5: wl writes it after
+		 * reading PLL control 0 (frequency target 0x307fe at 20 MHz).
+		 */
+		b43_write16(dev, B43_MMIO_TSF_CLK_FRAC_LOW, 0x8E83);
+		b43_write16(dev, B43_MMIO_TSF_CLK_FRAC_HIGH, 0xA);
 	} else if (dev->phy.type == B43_PHYTYPE_LCN) {
 		switch (spurmode) {
 		case 1: /* 82 Mhz */
@@ -6944,6 +6951,8 @@ static int b43_wireless_core_init(struct b43_wldev *dev)
 	}
 	if (err)
 		goto err_chip_exit;
+	if (phy->type == B43_PHYTYPE_LCN40)
+		b43_mac_switch_freq(dev, 0);
 	b43_rx_lazy_init(dev);
 	/* The microcode drops longer frames, by default those over 2352
 	 * bytes: a QoS data frame with CCMP and a 2304-byte MSDU is longer.
