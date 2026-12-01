@@ -11,7 +11,8 @@
 # the op before its first MAC enable. Then each of the 14 channels' first
 # switch of wl's scans, flow switch after the init's: from wl's write of the
 # channel to the SHM to its release of the forced HT clock, which ends the
-# PHY's part of every switch. Then every turn of the watchdog's PHY part.
+# PHY's part of every switch. Then every turn of the watchdog's PHY part, and
+# wl's down at the capture's end.
 # GATE_TMP keeps the window's ops, the decoded SROM and b43's traces.
 set -u
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
@@ -150,3 +151,20 @@ while read first last cnt ref adj quiet; do
 	fi
 done < "$T/watchdogs"
 printf '\nwatchdog turns identical: %d/%d\n' "$pass" "$all"
+
+# wl's down, flow down: the radio's and the analog's switch off, from the
+# ChipCommon accesses before the last write of 0x577 to that write, compared
+# value for value, ChipCommon's included
+set -- $(awk '{ n = substr($2, 2) + 0 }
+	/ CC\./ { if (!cc) start = n; cc = 1; next } { cc = 0 }
+	/ PHY\.WR addr=0x0577 / { first = start; last = n }
+	END { print first, last }' "$ops")
+./lcn40-trace down "$ops" "$1" "$2" -o "$T/down.trace" 2>/dev/null || exit 1
+grep -E ' (PHY|RAD|CC)\.' "$T/down.trace" | cut -d' ' -f2- > "$T/down.b43"
+awk -v a="$1" -v b="$2" '{ n = substr($2, 2) + 0 } n >= a && n <= b' "$ops" |
+	grep -E ' (PHY|RAD|CC)\.' | sed 's/.* cpu[0-9]* //' > "$T/down.wl"
+if cmp -s "$T/down.b43" "$T/down.wl"; then
+	printf 'down, ops %s:%s: identical, %d ops\n' "$1" "$2" "$(wc -l < "$T/down.wl")"
+else
+	printf 'down, ops %s:%s: differs\n' "$1" "$2"
+fi

@@ -8,7 +8,7 @@ rev 0) on that bus. The capture is the HP 2230's under
 
 ```sh
 make K=... KG=...        # the kernel headers, see ../integration/README.md
-./gates.sh --min-block 8 --gap-tol 2   # the init, the switches, the watchdog
+./gates.sh --min-block 8 --gap-tol 2   # the init, the switches, the watchdog, the down
 ./lcn40-trace full OPS FIRST LAST [-v | -o TRACE]
 ```
 
@@ -154,6 +154,19 @@ the bits wl holds against pmap's changed reads, the others go through
 the posted writes' flush and wl's reads of MACCTL among the radio's
 writes, which fall where wl's do only once b43 counts its flush as wl
 does.
+
+## The down
+
+wl's down at the capture's end, flow `down`, what `b43_wireless_core_exit()`
+runs of the PHY: the radio's switch off, with its channel to the Bluetooth
+side cleared in ChipCommon's ECI (0x140, 0x144), and the analog's
+(#926788-#926822). 35/35 PHY and ChipCommon ops value for value
+(2026-12-02). The PHY's 26 are also those of the three downs of the 40 MHz
+capture, whose wl leaves the ECI alone, and of wl's switch off before it
+disables the core at the attach (#641-#675), where they change no bit: the
+PHY powers up with the radio and the analog off. wl makes them after a core
+and a PHY reset, b43 before it disables the core; the overrides they write
+are among the few PHY registers those resets keep.
 
 ## Environment
 

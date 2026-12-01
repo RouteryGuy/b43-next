@@ -200,6 +200,10 @@ int lcn_run_flow(const char *name)
 		lcn40->rxgain_cnt_valid = cnt >= 0;
 		lcn40->rxgain_cnt = cnt;
 		dev->phy.ops->pwork_1sec(dev);
+	} else if (!strcmp(name, "down")) {
+		/* The PHY's part of b43_wireless_core_exit() */
+		b43_phy_exit(dev);
+		dev->phy.ops->switch_analog(dev, false);
 	} else
 		return -1;
 	return 0;

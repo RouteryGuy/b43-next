@@ -2014,19 +2014,37 @@ static void b43_phy_lcn40_pulse_440(struct b43_wldev *dev)
 }
 
 /*
- * ChipCommon 0x144 of the BCM43142, as the stock driver changes it with the
- * radio: with bit 30 of 0x140 clear, each register read back
+ * The ECI of the BCM43142's ChipCommon, what the chip tells its Bluetooth
+ * side, by the names of brcm80211's chipcommon.h. wl clears bit 30 of
+ * eci_output around each write of eci_control, whose bits 12-15 follow the
+ * channel it is on (1 at its init, 11 and 6 later in the capture) and are 0
+ * with the radio off. What bit 9 is, set from the first switch on, is not
+ * known.
  */
-static void b43_phy_lcn40_cc_0x144_set(struct b43_wldev *dev, u32 set)
+#define B43_LCN40_CC_ECI_OUTPUT		0x140
+#define B43_LCN40_CC_ECI_CONTROL	0x144
+#define  B43_LCN40_ECI_CHANNEL		0x0000f000
+#define  B43_LCN40_ECI_CHANNEL_SHIFT	12
+
+static void b43_phy_lcn40_eci_control(struct b43_wldev *dev, u32 mask, u32 set)
 {
 	struct bcmn_drv_cc *cc = &dev->dev->bdev->bus->drv_cc;
 
-	bcmn_cc_mask32(cc, 0x140, ~0x40000000);
-	bcmn_cc_read32(cc, 0x140);
-	bcmn_cc_set32(cc, 0x144, set);
-	bcmn_cc_read32(cc, 0x144);
-	bcmn_cc_set32(cc, 0x140, 0x40000000);
-	bcmn_cc_read32(cc, 0x140);
+	bcmn_cc_mask32(cc, B43_LCN40_CC_ECI_OUTPUT, ~0x40000000);
+	bcmn_cc_read32(cc, B43_LCN40_CC_ECI_OUTPUT);
+	bcmn_cc_maskset32(cc, B43_LCN40_CC_ECI_CONTROL, mask, set);
+	bcmn_cc_read32(cc, B43_LCN40_CC_ECI_CONTROL);
+	bcmn_cc_set32(cc, B43_LCN40_CC_ECI_OUTPUT, 0x40000000);
+	bcmn_cc_read32(cc, B43_LCN40_CC_ECI_OUTPUT);
+}
+
+/* wl's two writes at the radio's switch on and after its calibrations */
+static void b43_phy_lcn40_eci_channel(struct b43_wldev *dev)
+{
+	u32 channel = dev->phy.channel << B43_LCN40_ECI_CHANNEL_SHIFT;
+
+	b43_phy_lcn40_eci_control(dev, ~B43_LCN40_ECI_CHANNEL, channel);
+	b43_phy_lcn40_eci_control(dev, ~0, 0x200);
 }
 
 /*
@@ -2080,7 +2098,7 @@ static void b43_phy_lcn40_rx_setup(struct b43_wldev *dev)
 }
 
 /*
- * The init's end: then ChipCommon 0x144 rewritten twice, 0x440's pulses after
+ * The init's end: then the channel to the Bluetooth side, 0x440's pulses after
  * 0x44a's 5, words of the microcode's TX power block, its antenna diversity
  * help and 0x44c's bit 2. Between the two pulses wl holds the Bluetooth
  * coexistence, which is not done here.
@@ -2090,8 +2108,7 @@ static void b43_phy_lcn40_init_end(struct b43_wldev *dev)
 	u16 blk;
 
 	b43_phy_lcn40_rx_setup(dev);
-	b43_phy_lcn40_cc_0x144_set(dev, 0);
-	b43_phy_lcn40_cc_0x144_set(dev, 0);
+	b43_phy_lcn40_eci_channel(dev);
 	b43_phy_write(dev, 0x44a, 0x5);
 	b43_phy_write(dev, 0x44a, 0);
 	b43_phy_lcn40_pulse_440(dev);
@@ -2280,12 +2297,29 @@ static void b43_phy_lcn40_op_radio_write(struct b43_wldev *dev, u16 reg,
 	b43_write16(dev, B43_MMIO_RADIO24_DATA, value);
 }
 
-/* Only the radio's switch on: in the capture the switch off changes no bit */
+/*
+ * Off as wl at its down: no channel to the Bluetooth side, then the RF
+ * overrides as the PHY powers up with them. What wl means to change of
+ * 0x574, 0x4b1 and 0x4fa, and of 0x44c the second time, is not known.
+ */
 static void b43_phy_lcn40_op_software_rfkill(struct b43_wldev *dev,
 					     bool blocked)
 {
-	if (blocked)
+	if (blocked) {
+		b43_phy_lcn40_eci_control(dev, ~B43_LCN40_ECI_CHANNEL, 0);
+
+		b43_phy_set(dev, 0x44a, 0x47);
+		b43_phy_mask(dev, 0x44d, ~0x4400);
+		b43_phy_set(dev, 0x44c, 0x1978);
+		b43_phy_lcn40_rewrite(dev, 0x574);
+		b43_phy_set(dev, 0x575, 0x38);
+		b43_phy_lcn40_rewrite(dev, 0x44c);
+		b43_phy_lcn40_rewrite(dev, 0x4b1);
+		b43_phy_set(dev, 0x4b0, 0x800);
+		b43_phy_lcn40_rewrite(dev, 0x4fa);
+		b43_phy_set(dev, 0x4f9, 0x8);
 		return;
+	}
 
 	b43_phy_set(dev, 0x44a, 0x47);
 	b43_phy_mask(dev, 0x577, ~0x401);
@@ -2294,8 +2328,7 @@ static void b43_phy_lcn40_op_software_rfkill(struct b43_wldev *dev,
 	if (b43_read32(dev, B43_MMIO_MACCTL) & B43_MACCTL_ENABLED)
 		b43err(dev->wl, "MAC not suspended\n");
 
-	b43_phy_lcn40_cc_0x144_set(dev, 0x1000);
-	b43_phy_lcn40_cc_0x144_set(dev, 0x200);
+	b43_phy_lcn40_eci_channel(dev);
 
 	b43_phy_set(dev, 0x44a, 0x47);
 	b43_phy_mask(dev, 0x44c, ~0x1978);
@@ -2304,9 +2337,20 @@ static void b43_phy_lcn40_op_software_rfkill(struct b43_wldev *dev,
 	b43_phy_mask(dev, 0x4f9, ~0x8);
 }
 
-/* The stock driver touches no PHY register around its core resets */
+/*
+ * wl switches the analog on with the radio, which is in
+ * b43_phy_lcn40_op_software_rfkill(), and touches no PHY register around its
+ * core resets. Off, after the radio and before it disables the core, it
+ * takes back the overrides the switch on released.
+ */
 static void b43_phy_lcn40_op_switch_analog(struct b43_wldev *dev, bool on)
 {
+	if (on)
+		return;
+
+	b43_phy_set(dev, 0x44a, 0x47);
+	b43_phy_mask(dev, 0x576, ~0x401f);
+	b43_phy_set(dev, 0x577, 0x401);
 }
 
 static int b43_phy_lcn40_op_switch_channel(struct b43_wldev *dev,
