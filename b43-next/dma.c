@@ -2296,8 +2296,7 @@ bool b43_dma_ampdu_complete(struct b43_wldev *dev,
 
 /* One frame's status. Returns its ring, NULL when it could not be matched. */
 static struct b43_dmaring *
-dma_handle_txstatus_one(struct b43_wldev *dev,
-			const struct b43_txstatus *status)
+dma_handle_txstatus_one(struct b43_wldev *dev, struct b43_txstatus *status)
 {
 	const struct b43_dma_ops *ops;
 	struct b43_dmaring *ring;
@@ -2408,6 +2407,8 @@ dma_handle_txstatus_one(struct b43_wldev *dev,
 				mpdu = *status;
 				mpdu.acked = b43_txstatus_mpdu_acked(status,
 								     meta->skb);
+				if (!mpdu.acked)
+					status->mpdus_lost++;
 				txstat = &mpdu;
 			} else {
 				txstat = status;
@@ -2415,6 +2416,16 @@ dma_handle_txstatus_one(struct b43_wldev *dev,
 
 			frame_succeed = b43_fill_txstatus_report(dev, info,
 								 txstat);
+			/*
+			 * An MPDU the block ack did not cover is not sent
+			 * again. Past the A-MPDU's last MPDU, have mac80211
+			 * send one BAR when one was lost, as ampdu.c does past
+			 * its last dropped MPDU, or the recipient's reorder
+			 * buffer holds the later MPDUs until its timeout.
+			 */
+			if (txstat == &mpdu && status->mpdus_lost &&
+			    status->mpdu_index + 1 == status->mpdus)
+				info->flags |= IEEE80211_TX_STAT_AMPDU_NO_BACK;
 #ifdef CONFIG_B43_NEXT_DEBUG
 			if (frame_succeed)
 				ring->nr_succeed_tx_packets++;
@@ -2470,6 +2481,7 @@ void b43_dma_handle_txstatus(struct b43_wldev *dev,
 	struct b43_txstatus mpdu = *status;
 	struct b43_dmaring *ring;
 
+	mpdu.mpdus_lost = 0;
 	for (mpdu.mpdu_index = 0; ; mpdu.mpdu_index++) {
 		ring = dma_handle_txstatus_one(dev, &mpdu);
 		if (!ring || mpdu.mpdu_index + 1 >= status->mpdus ||
