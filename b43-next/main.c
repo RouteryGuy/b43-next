@@ -1852,6 +1852,26 @@ void b43_wireless_core_phy_pll_reset(struct b43_wldev *dev)
 	}
 }
 
+/*
+ * The BCM43142's request of the PHY PLL. wl makes it in psm_corectlsts where
+ * brcms_b_core_phypll_ctl() makes the other chips' in clk_ctl_st: at the end
+ * of every core reset, and it takes it back before it disables the core.
+ * What it waits for in its two reads after the request is not known: every
+ * read of the captures has bits 13-15 set.
+ */
+static void b43_bcm43142_phy_pll_ctl(struct b43_wldev *dev, bool on)
+{
+	if (on) {
+		b43_maskset16(dev, B43_MMIO_PSM_CORECTLSTS, 0xffff,
+			      B43_PSM_CORECTLSTS_PHY_PLL_REQ);
+		b43_read16(dev, B43_MMIO_PSM_CORECTLSTS);
+	} else {
+		b43_maskset16(dev, B43_MMIO_PSM_CORECTLSTS,
+			      ~B43_PSM_CORECTLSTS_PHY_PLL_REQ, 0);
+	}
+	b43_read16(dev, B43_MMIO_PSM_CORECTLSTS);
+}
+
 #ifdef CONFIG_B43_NEXT_BCMA
 static void b43_bcma_phy_reset(struct b43_wldev *dev)
 {
@@ -1925,9 +1945,12 @@ static void b43_bcma_wireless_core_reset(struct b43_wldev *dev, bool gmode)
 	 * alike: both status bits are already up when it reads clk_ctl_st.
 	 * Requesting them only when they are not keeps that sequence and does
 	 * not leave the core without them on a board where they are down.
+	 * On the BCM43142 wl requests neither there.
 	 */
-	if (!b43_is_ac_core(dev) ||
-	    (bcmn_read32(dev->dev->bdev, BCMN_CLKCTLST) & status) != status)
+	if (dev->dev->chip_id == BCMN_CHIP_ID_BCM43142)
+		b43_bcm43142_phy_pll_ctl(dev, true);
+	else if (!b43_is_ac_core(dev) ||
+		 (bcmn_read32(dev->dev->bdev, BCMN_CLKCTLST) & status) != status)
 		bcmn_core_pll_ctl(dev->dev->bdev, req, status, true);
 }
 #endif
@@ -6598,6 +6621,8 @@ static void b43_wireless_core_exit(struct b43_wldev *dev)
 	dev->phy.ops->switch_analog(dev, 0);
 	b43_beacon_release(dev->wl);
 
+	if (dev->dev->chip_id == BCMN_CHIP_ID_BCM43142)
+		b43_bcm43142_phy_pll_ctl(dev, false);
 	b43_device_disable(dev, 0);
 	b43_bus_may_powerdown(dev);
 }
@@ -8155,6 +8180,8 @@ static int b43_wireless_core_attach(struct b43_wldev *dev)
 	INIT_WORK(&dev->restart_work, b43_chip_reset);
 
 	dev->phy.ops->switch_analog(dev, 0);
+	if (dev->dev->chip_id == BCMN_CHIP_ID_BCM43142)
+		b43_bcm43142_phy_pll_ctl(dev, false);
 	b43_device_disable(dev, 0);
 	b43_bus_may_powerdown(dev);
 

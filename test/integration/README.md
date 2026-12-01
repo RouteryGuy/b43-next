@@ -195,12 +195,13 @@ firmware names (`fw_from_capture --rev 33`). What differs from the CQ57:
   (its first word at WORD of ChipCommon's SROM window);
 - `B43_SCAN=CH,...`, a station's software scan as mac80211 makes it.
 
-On 2026-12-02, `--min-block 8 --gap-tol 2`: the attach `raw` 40402/50906 =
-79.37%, PHY+radio+MAC 28827/30546 = 94.37%; the switch PHY+radio+MAC
+On 2026-12-02, `--min-block 8 --gap-tol 2`: the attach `raw` 40413/50901 =
+79.40%, PHY+radio+MAC 28827/30546 = 94.37%; the switch PHY+radio+MAC
 2010/2028 = 99.11%, no op missing or too many. The values that differ are
-MACCTL's configuration, clk_ctl_st's PLL requests, which b43's core reset
-makes and wl's does not, and PHY reads the oracle serves out of the PHY's
-order: `../phy_lcn40` scores the PHY's.
+MACCTL's configuration and PHY reads the oracle serves out of the PHY's
+order: `../phy_lcn40` scores the PHY's. The PHY PLL's request is wl's, in
+psm_corectlsts (0x4f0) after every core reset and taken back before the
+core's disable, with none in clk_ctl_st.
 
 ### bcma's PMU against the stock attach
 
