@@ -320,6 +320,7 @@ struct b43_txstatus {
 	u8 mpdus;		/* AC: MPDUs the status covers */
 	u8 mpdus_acked;		/* AC: of them acknowledged */
 	u8 mpdu_index;		/* AC: the MPDU being reported, from 0 */
+	u8 mpdus_lost;		/* AC: of them not acknowledged so far */
 	u16 ba_ssn;		/* A-MPDU: sequence number of the first MPDU */
 	u64 ba_bitmap;		/* A-MPDU: block ack bitmap from ba_ssn */
 	u32 raw[8];		/* AC: the two packages, as read */
