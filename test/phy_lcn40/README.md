@@ -147,12 +147,13 @@ its start at half the hardware control's index is from the one capture. Around t
 estimate's dummy frame and each PAPD round wl holds the Bluetooth coexistence
 (0x6b4-0x6b8, 0x6f0), which b43 does not do: those are core ops, in the raw
 line only. wl's reads and
-read-modify-writes whose use is not known are kept: the read-modify-writes
-that change no bit on this board go through `b43_phy_lcn40_rewrite()` and
-`b43_radio_2065_rewrite()`, those that do change bits mask the bits they
-change. The raw line also counts the PHY_VER reads of the posted writes'
-flush and wl's reads of MACCTL among the radio's writes, which fall where
-wl's do only once b43 counts its flush as wl does.
+read-modify-writes whose use is not known are kept: those that change
+bits mask the bits they change, those that change none on this board mask
+the bits wl holds against pmap's changed reads, the others go through
+`b43_phy_lcn40_rewrite()`. The raw line also counts the PHY_VER reads of
+the posted writes' flush and wl's reads of MACCTL among the radio's
+writes, which fall where wl's do only once b43 counts its flush as wl
+does.
 
 ## Environment
 

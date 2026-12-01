@@ -79,12 +79,6 @@ void b43_phy_lcn40_rewrite(struct b43_wldev *dev, u16 reg)
 	b43_phy_set(dev, reg, 0);
 }
 
-/* The same for a register of the radio */
-static void b43_radio_2065_rewrite(struct b43_wldev *dev, u16 reg)
-{
-	b43_radio_set(dev, reg, 0);
-}
-
 /* The field @mask of a radio register set to @val */
 static void b43_radio_2065_mod(struct b43_wldev *dev, u16 reg, u16 mask,
 			       u16 val)
@@ -328,7 +322,7 @@ static void b43_phy_lcn40_pwrctrl_rssiparams(struct b43_wldev *dev)
 	b43_phy_maskset(dev, 0x40b, ~0x73ff, 2 << 12 | 9 << 4 | 5);
 	b43_phy_maskset(dev, 0x40c, ~0x73ff, 1 << 12 | 10 << 4 | 13);
 	b43_radio_set(dev, 0x0c8, 0x100);
-	b43_radio_2065_rewrite(dev, 0x047);
+	b43_radio_mask(dev, 0x047, ~0xf00);
 }
 
 /*
@@ -381,7 +375,7 @@ static void b43_phy_lcn40_tssi_setup(struct b43_wldev *dev)
 	b43_radio_set(dev, 0x0cd, 0x2);
 	b43_radio_mask(dev, 0x020, ~0x1);
 	udelay(20);
-	b43_radio_2065_rewrite(dev, 0x0ce);
+	b43_radio_mask(dev, 0x0ce, ~0x800);
 	b43_radio_set(dev, 0x01c, 0x1);
 	b43_radio_set(dev, 0x0c3, 0x2);
 	b43_phy_set(dev, 0x4d7, 0x4);
@@ -491,7 +485,7 @@ static void b43_phy_lcn40_idle_tssi_est(struct b43_wldev *dev)
 	b43_phy_lcn40_set_tx_pwr_ctrl(dev, save_ctrl);
 
 	b43_radio_mask(dev, 0x0c6, ~0x1);
-	b43_radio_2065_rewrite(dev, 0x0c7);
+	b43_radio_mask(dev, 0x0c7, ~0x1000);
 	b43_phy_maskset(dev, 0x4d0, (u16)~(0x1ff << 6),
 			((sprom->cckpwroffset - 56) & 0x1ff) << 6);
 	for (i = 0; i < ARRAY_SIZE(save_regs); i++)
@@ -701,7 +695,7 @@ static void b43_radio_2065_init(struct b43_wldev *dev)
 	b43_radio_maskset(dev, 0x03f, ~0x6, 0x4);
 	b43_radio_set(dev, 0x00c, 0x1102);
 	b43_lcntab_write(dev, B43_LCNTAB16(0x00, 0x55), 0);
-	b43_radio_2065_rewrite(dev, 0x00a);
+	b43_radio_mask(dev, 0x00a, (u16)~0x8000);
 	b43_radio_mask(dev, 0x0c9, (u16)~0x8000);
 	b43_radio_set(dev, 0x0c3, 0x40);
 	b43_radio_set(dev, 0x002, 0x10);
@@ -764,7 +758,7 @@ static void b43_radio_2065_tune(struct b43_wldev *dev, u16 freq,
 	b43_radio_mask(dev, 0x07e, ~0x1);
 	b43_radio_2065_mod(dev, 0x095, 0xff, 0x5);
 	b43_radio_2065_mod(dev, 0x096, 0x1f00, 0x700);
-	b43_radio_2065_mod(dev, 0x096, 0xde, 0x08);
+	b43_radio_2065_mod(dev, 0x096, 0xff, 0x09);
 	b43_radio_2065_write_pll(dev, freq, true);
 	b43_radio_2065_mod(dev, 0x08c, 0x3f, 0xe);
 	b43_radio_2065_mod(dev, 0x08c, 0xb00, 0x100);
@@ -778,7 +772,7 @@ static void b43_radio_2065_tune(struct b43_wldev *dev, u16 freq,
 	b43_radio_2065_mod(dev, 0x087, 0x1f0, 0x30);
 	b43_radio_mask(dev, 0x087, ~0x200);
 	b43_radio_mask(dev, 0x090, ~0x10);
-	b43_radio_2065_rewrite(dev, 0x093);
+	b43_radio_set(dev, 0x093, 0x1);
 	b43_radio_set(dev, 0x0cb, 0x8210);
 	b43_radio_mask(dev, 0x082, ~0x40);
 	b43_radio_mask(dev, 0x090, ~0x3);
@@ -804,7 +798,7 @@ static void b43_radio_2065_tune(struct b43_wldev *dev, u16 freq,
 	b43_radio_2065_mod(dev, 0x06b, 0x7, ci->r06b[1]);
 	b43_radio_2065_mod(dev, 0x09d, 0x7fe, 0x1c6);
 	b43_radio_2065_mod(dev, 0x095, 0xe, 0x4);
-	b43_radio_2065_mod(dev, 0x096, 0x17de, 0x0708);
+	b43_radio_2065_mod(dev, 0x096, 0xffff, 0x0709);
 	b43_radio_2065_write_pll(dev, freq, false);
 	b43_radio_set(dev, 0x077, 0x202);
 	b43_radio_set(dev, 0x061, b43_is_40mhz(dev) ? 0x7 : 0x5);
@@ -888,7 +882,7 @@ static void b43_phy_lcn40_set_channel_tweaks(struct b43_wldev *dev, u16 freq,
 					     const struct r2065_chantab_e *ci)
 {
 	b43_phy_maskset(dev, 0x448, ~0x300, 0x200);
-	b43_radio_2065_rewrite(dev, 0x0ce);
+	b43_radio_mask(dev, 0x0ce, ~0x4);
 	b43_radio_mask(dev, 0x0c9, ~0x1);
 	b43_radio_2065_mod(dev, 0x058, 0x3700, 0x2300);
 	b43_radio_set(dev, 0x002, 0x2);
@@ -1012,8 +1006,8 @@ static void b43_phy_lcn40_temp_sense(struct b43_wldev *dev)
 	b43_radio_set(dev, 0x0d8, 0x2);
 	b43_radio_set(dev, 0x010, 0x1);
 	b43_radio_set(dev, 0x0d8, 0x1);
-	b43_radio_2065_rewrite(dev, 0x018);
-	b43_radio_2065_rewrite(dev, 0x024);
+	b43_radio_set(dev, 0x018, 0x1);
+	b43_radio_set(dev, 0x024, 0x1);
 	b43_radio_set(dev, 0x0c2, 0x8000);
 	b43_radio_set(dev, 0x042, 0xc0);
 	b43_radio_set(dev, 0x0c8, 0x40);
@@ -1181,9 +1175,9 @@ static u16 b43_phy_lcn40_tx_iqlo_loopback(struct b43_wldev *dev, u16 *save)
 	b43_radio_set(dev, 0x0c2, 0x8000);
 	b43_radio_set(dev, 0x01f, 0x4);
 	b43_radio_set(dev, 0x01c, 0x2);
-	b43_radio_2065_rewrite(dev, 0x018);
+	b43_radio_set(dev, 0x018, 0x1);
 	b43_radio_set(dev, 0x0d8, 0x1);
-	b43_radio_2065_rewrite(dev, 0x024);
+	b43_radio_set(dev, 0x024, 0x1);
 	b43_radio_mask(dev, 0x072, ~0x1);
 	b43_radio_set(dev, 0x0c9, 0x400);
 	b43_radio_mask(dev, 0x018, ~0x20);
@@ -1594,15 +1588,15 @@ static void b43_radio_2065_papd_loopback(struct b43_wldev *dev)
 	b43_radio_set(dev, 0x0c7, 0x1000);
 	b43_radio_mask(dev, 0x047, ~0x70);
 	b43_radio_set(dev, 0x0c6, 0x1);
-	b43_radio_mask(dev, 0x047, ~0x3);
+	b43_radio_mask(dev, 0x047, ~0x7);
 	b43_radio_set(dev, 0x0b8, 0x1);
-	b43_radio_2065_rewrite(dev, 0x03e);
+	b43_radio_set(dev, 0x03e, 0x1);
 	b43_radio_set(dev, 0x0cd, 0x200);
 	b43_radio_set(dev, 0x03e, 0x4);
 	b43_radio_set(dev, 0x0cd, 0x100);
 	b43_radio_set(dev, 0x03e, 0x2);
 	b43_radio_set(dev, 0x0cd, 0x2000);
-	b43_radio_2065_rewrite(dev, 0x034);
+	b43_radio_set(dev, 0x034, 0x1);
 	b43_radio_set(dev, 0x0cc, 0x800);
 	b43_radio_mask(dev, 0x026, ~0x1);
 	b43_radio_set(dev, 0x0c4, 0x80);
@@ -1623,22 +1617,22 @@ static void b43_radio_2065_papd_loopback(struct b43_wldev *dev)
 /* The 2065's RX side of the loopback, after the RX gain is set */
 static void b43_radio_2065_papd_rx(struct b43_wldev *dev)
 {
-	b43_radio_2065_rewrite(dev, 0x024);
+	b43_radio_mask(dev, 0x024, ~0x3000);
 	b43_radio_set(dev, 0x024, 0x10);
 	b43_radio_set(dev, 0x0c2, 0x8000);
 	b43_radio_mask(dev, 0x024, ~0x1);
 	b43_radio_set(dev, 0x0c7, 0x10);
 	b43_radio_set(dev, 0x042, 0xc);
 	b43_radio_set(dev, 0x0c7, 0x8);
-	b43_radio_set(dev, 0x042, 0x2);
-	b43_radio_2065_rewrite(dev, 0x0c8);
+	b43_radio_set(dev, 0x042, 0x3);
+	b43_radio_set(dev, 0x0c8, 0x80);
 	b43_radio_set(dev, 0x042, 0x80);
 	b43_radio_set(dev, 0x0c8, 0x40);
 	b43_radio_set(dev, 0x042, 0x40);
 	b43_radio_set(dev, 0x042, 0xc00);
 	b43_radio_set(dev, 0x0c8, 0x4);
-	b43_radio_2065_rewrite(dev, 0x0c8);
-	b43_radio_2065_rewrite(dev, 0x042);
+	b43_radio_set(dev, 0x0c8, 0x10);
+	b43_radio_mask(dev, 0x042, ~0x200);
 	b43_radio_2065_mod(dev, 0x042, 0xc000, 0x4000);
 	b43_radio_set(dev, 0x0c8, 0x20);
 	b43_radio_set(dev, 0x042, 0x1000);
