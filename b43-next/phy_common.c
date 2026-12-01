@@ -223,9 +223,14 @@ static inline void assert_mac_suspended(struct b43_wldev *dev)
 {
 	if (!B43_DEBUG)
 		return;
-    /* The AC-PHY checks the MAC state at its entry points, as wl runs it */
-    if (dev->phy.type == B43_PHYTYPE_AC)
-    return;
+	/*
+	 * The AC-PHY checks the MAC state at its entry points, as wl runs it;
+	 * the LCN40-PHY's watchdog reads the sense values and the power
+	 * control with the MAC enabled, as wl's
+	 */
+	if (dev->phy.type == B43_PHYTYPE_AC ||
+	    dev->phy.type == B43_PHYTYPE_LCN40)
+		return;
 	if ((b43_status(dev) >= B43_STAT_INITIALIZED) &&
 	    (dev->mac_suspended <= 0)) {
 		b43dbg(dev->wl, "PHY/RADIO register access with "
