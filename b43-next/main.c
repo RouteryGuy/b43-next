@@ -3407,7 +3407,9 @@ static void b43_set_phytxctl_defaults(struct b43_wldev *dev)
 
 	ctl |= B43_TXH_PHY_ENC_CCK;
 	ctl |= b43_antenna_to_phyctl(dev, B43_ANTENNA_DEFAULT);
-	ctl |= B43_TXH_PHY_TXPWR;
+	/* wl leaves the power field clear on the LCN40-PHY: 0x0040 */
+	if (dev->phy.type != B43_PHYTYPE_LCN40)
+		ctl |= B43_TXH_PHY_TXPWR;
 
 	b43_shm_write16(dev, B43_SHM_SHARED, B43_SHM_SH_BEACPHYCTL, ctl);
 	b43_shm_write16(dev, B43_SHM_SHARED, B43_SHM_SH_ACKCTSPHYCTL, ctl);
