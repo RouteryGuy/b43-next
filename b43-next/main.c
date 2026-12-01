@@ -6631,11 +6631,13 @@ static bool b43_txfifo_set(struct b43_wldev *dev,
 
 /*
  * The TX FIFOs of the pre-AC cores with HT, in 256-byte blocks from block 6,
- * BK/BE/VI/VO/BCMC/ATIM: the BCM43227's, and the BCM4331's as wl 7.14 sizes
- * them on the R6400 v1 (mmio-cold).
+ * BK/BE/VI/VO/BCMC/ATIM: the BCM43227's, the BCM4331's as wl 7.14 sizes
+ * them on the R6400 v1 (mmio-cold), and the BCM43142's as wl sizes them on
+ * the HP 2230 (mmio-attach).
  */
 static const u8 b43_txfifo_blocks_nphy[6] = { 9, 98, 22, 14, 14, 5 };
 static const u8 b43_txfifo_blocks_htphy[6] = { 150, 223, 223, 21, 17, 5 };
+static const u8 b43_txfifo_blocks_lcn40[6] = { 9, 58, 22, 14, 14, 5 };
 
 static int b43_txfifo_init_ht(struct b43_wldev *dev)
 {
@@ -6652,6 +6654,8 @@ static int b43_txfifo_init_ht(struct b43_wldev *dev)
 		blocks = b43_txfifo_blocks_nphy;
 	else if (dev->phy.type == B43_PHYTYPE_HT)
 		blocks = b43_txfifo_blocks_htphy;
+	else if (dev->phy.type == B43_PHYTYPE_LCN40)
+		blocks = b43_txfifo_blocks_lcn40;
 	else
 		return 0;
 	for (i = 0; i < 6; i++) {
