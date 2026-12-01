@@ -6863,9 +6863,10 @@ static int b43_wireless_core_init(struct b43_wldev *dev)
 	 * Cells the stock driver always writes over the microcode's defaults.
 	 * The values are the same on a BCM4352 and a BCM4360, on every channel
 	 * and both driver versions, so none is board data; most are known only
-	 * by their b43.h names. A cell the stock driver writes more than once
-	 * (host flags 4 and 5 gain bits as it goes) takes its final value: the
-	 * end state matches, not the order. The beacon TSF offset depends on
+	 * by their b43.h names. wl writes the same on the BCM43142 but for
+	 * HOSTF5 bit 3 (mmio-attach). A cell the stock driver writes more than
+	 * once (host flags 4 and 5 gain bits as it goes) takes its final value:
+	 * the end state matches, not the order. The beacon TSF offset depends on
 	 * the mode, see b43_adjust_opmode().
 	 *
 	 * The probe-response offload stays off (HOSTF2 bit 0, set by
@@ -6874,7 +6875,7 @@ static int b43_wireless_core_init(struct b43_wldev *dev)
 	 * and so is HOSTF5 bit 15, with which the microcode keeps probe
 	 * requests for itself.
 	 */
-	if (dev->dev->core_rev >= 42) {
+	if (dev->dev->core_rev >= 42 || phy->type == B43_PHYTYPE_LCN40) {
 		b43_shm_write16(dev, B43_SHM_SHARED,
 				B43_SHM_SH_MAXBFRAMES, 8);
 		b43_shm_write16(dev, B43_SHM_SHARED,
@@ -6885,8 +6886,9 @@ static int b43_wireless_core_init(struct b43_wldev *dev)
 				B43_SHM_SH_RFATT, 0x0480);
 		b43_shm_write16(dev, B43_SHM_SHARED,
 				B43_SHM_SH_HOSTF4, 0x0060);
-		b43_shm_write16(dev, B43_SHM_SHARED,
-				B43_SHM_SH_HOSTF5, 0x0088);
+		b43_shm_write16(dev, B43_SHM_SHARED, B43_SHM_SH_HOSTF5,
+				phy->type == B43_PHYTYPE_LCN40 ?
+				0x0080 : 0x0088);
 	}
 
 	/*
