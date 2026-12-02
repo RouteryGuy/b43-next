@@ -40,7 +40,7 @@ the Python tools find them, from the environment or next to this repository:
 |---|---|---|
 | `TRACES` | `../b43-next-traces` | the captures, one directory per board |
 | `TRACE_TOOLS` | `../b43-next-trace-tools` | the capture decoders, the `b43trace` package under `src/` |
-| `B43_TOOLS` | `../b43-tools` | b43-tools, for the virtual chip |
+| `B43_TOOLS` | `../b43-tools` | b43-tools at branch `vchip`, for the virtual chip and pmap |
 
 `linked.sh` checks out, blobless and sparse, the parts of them a suite reads
 in those places, from `https://github.com/aleferri` (`LINKED_URL`);
