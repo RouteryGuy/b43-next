@@ -10,6 +10,59 @@
 #include "qmath.h"
 #include "calibrate.h"
 
+/*
+ * cordic_calc_iq() of the angle in degrees Q16, as brcmsmac's
+ * wlc_phy_cordic() takes it: the kernel's rounds it to whole degrees first
+ */
+static struct cordic_iq b43_cordic_q16(s32 theta)
+{
+	static const s32 arctan_table[] = {
+		2949120, 1740967, 919879, 466945, 234379, 117304, 58666, 29335,
+		14668, 7334, 3667, 1833, 917, 458, 229, 115, 57, 29,
+	};
+	struct cordic_iq coord = { .i = CORDIC_ANGLE_GEN, .q = 0 };
+	int signtheta = theta < 0 ? -1 : 1;
+	int signx = 1;
+	s32 angle = 0, valtmp;
+	unsigned int iter;
+
+	theta = ((theta + CORDIC_FIXED(180) * signtheta) % CORDIC_FIXED(360)) -
+		CORDIC_FIXED(180) * signtheta;
+	if (CORDIC_FLOAT(theta) > 90) {
+		theta -= CORDIC_FIXED(180);
+		signx = -1;
+	} else if (CORDIC_FLOAT(theta) < -90) {
+		theta += CORDIC_FIXED(180);
+		signx = -1;
+	}
+
+	for (iter = 0; iter < ARRAY_SIZE(arctan_table); iter++) {
+		if (theta > angle) {
+			valtmp = coord.i - (coord.q >> iter);
+			coord.q += coord.i >> iter;
+			angle += arctan_table[iter];
+		} else {
+			valtmp = coord.i + (coord.q >> iter);
+			coord.q -= coord.i >> iter;
+			angle -= arctan_table[iter];
+		}
+		coord.i = valtmp;
+	}
+
+	coord.i *= signx;
+	coord.q *= signx;
+	return coord;
+}
+
+struct cordic_iq b43_tone_sample_fine(s32 angle, u16 amp)
+{
+	struct cordic_iq s = b43_cordic_q16(angle);
+
+	s.i = CORDIC_FLOAT(s.i * amp);
+	s.q = CORDIC_FLOAT(s.q * amp);
+	return s;
+}
+
 struct cordic_iq b43_tone_sample(s32 angle, u16 amp)
 {
 	struct cordic_iq s = cordic_calc_iq(CORDIC_FLOAT(angle));
