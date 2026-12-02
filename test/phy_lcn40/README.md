@@ -61,8 +61,8 @@ the control back on with them (#37910-#38507).
 The rates' offsets are the LCN-PHY's, from the SROM's rev 9 rates, at wl's
 target of 36 qdBm, under limits per channel that give the offsets wl writes
 on every channel of its scans: wl's locale for ccode XT, measured as the
-LCN-PHY's for the CQ57. Of the SROM, as pmap's changes of its words show
-(2026-11-30): the CCK power offset goes to 0x4d0 at the idle TSSI estimate,
+LCN-PHY's for the CQ57. Of the SROM, as the changes of its words by pmap
+(b43-tools, branch `vchip`) show (2026-11-30): the CCK power offset goes to 0x4d0 at the idle TSSI estimate,
 not to the CCK rates' offsets, whose 22 over their power no word moves; the
 target stays within what the PA's curve reaches, from TSSI 125 to TSSI 7.
 b43 does not follow what moves with a ccode or a regrev other than XT and 5

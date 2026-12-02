@@ -3,7 +3,7 @@
 #
 #   TRACES       the captures, one directory per board (router-data layout)
 #   TRACE_TOOLS  the capture decoders, the b43trace package under src/
-#   B43_TOOLS    b43-tools, for the virtual chip
+#   B43_TOOLS    b43-tools at branch vchip, for the virtual chip and pmap
 #
 # and b43trace MODULE ARGS runs one of the decoders.
 TRACES=${TRACES:-$REPO/../b43-next-traces}

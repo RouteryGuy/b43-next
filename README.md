@@ -95,8 +95,10 @@ and their headers into this tree's names and paths.
 - **b43-next-trace-tools**: the capture tools for the stock driver and the
   decoders the tests use.
 - **b43-next-traces**: the captures and dumps, by family, chip and board.
-- **b43-tools**: the virtual chip the integration suite can run the 802.11
-  core on.
+- **b43-tools**, branch `vchip`: the virtual chip the integration suite can
+  run the 802.11 core on, and the simulation the LCN40-PHY's work leans on:
+  QEMU's `bcm-board` (`qemu/`), which runs `wl` on a capture's replay, and
+  pmap (`pmap/`), the perturbation maps of wl's writes.
 
 ## Not yet
 
