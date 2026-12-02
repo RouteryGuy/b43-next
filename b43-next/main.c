@@ -3250,6 +3250,13 @@ void b43_mac_switch_freq(struct b43_wldev *dev, u8 spurmode)
 			b43_write16(dev, B43_MMIO_TSF_CLK_FRAC_HIGH, 0x8);
 			break;
 		}
+	} else if (dev->phy.type == B43_PHYTYPE_LCN40) {
+		/*
+		 * 97 MHz, the BCM43142's 485 MHz PLL over 5: wl writes it after
+		 * reading PLL control 0 (frequency target 0x307fe at 20 MHz).
+		 */
+		b43_write16(dev, B43_MMIO_TSF_CLK_FRAC_LOW, 0x8E83);
+		b43_write16(dev, B43_MMIO_TSF_CLK_FRAC_HIGH, 0xA);
 	} else if (dev->phy.type == B43_PHYTYPE_LCN) {
 		switch (spurmode) {
 		case 1: /* 82 Mhz */
@@ -3423,7 +3430,9 @@ static void b43_set_phytxctl_defaults(struct b43_wldev *dev)
 
 	ctl |= B43_TXH_PHY_ENC_CCK;
 	ctl |= b43_antenna_to_phyctl(dev, B43_ANTENNA_DEFAULT);
-	ctl |= B43_TXH_PHY_TXPWR;
+	/* wl leaves the power field clear on the LCN40-PHY: 0x0040 */
+	if (dev->phy.type != B43_PHYTYPE_LCN40)
+		ctl |= B43_TXH_PHY_TXPWR;
 
 	b43_shm_write16(dev, B43_SHM_SHARED, B43_SHM_SH_BEACPHYCTL, ctl);
 	b43_shm_write16(dev, B43_SHM_SHARED, B43_SHM_SH_ACKCTSPHYCTL, ctl);
@@ -6483,13 +6492,15 @@ static void b43_bluetooth_coext_enable(struct b43_wldev *dev)
 	if (dev->phy.type != B43_PHYTYPE_B && !dev->phy.gmode)
 		return;
 	/*
-	 * The AC microcodes take the host flags from the PHY's shadow, which
-	 * this write would bypass. The stock driver sets HOSTF1 bit 4 only on
-	 * 2.4 GHz, together with HOSTF3 0x1100, the chipcommon SECI setup and
-	 * the MAC's BTCX registers, none of which b43 programs: the flag alone
-	 * would run the microcode's coexistence engine on unconfigured inputs.
+	 * The stock driver of the AC and LCN40 cores sets HOSTF1 bit 4 only
+	 * on 2.4 GHz, together with HOSTF3 0x1100, the chipcommon SECI or ECI
+	 * setup and the MAC's BTCX registers, none of which b43 programs: the
+	 * flag alone would run the microcode's coexistence engine on
+	 * unconfigured inputs. The AC microcodes also take the host flags
+	 * from the PHY's shadow, which this write would bypass.
 	 */
-	if (dev->phy.type == B43_PHYTYPE_AC)
+	if (dev->phy.type == B43_PHYTYPE_AC ||
+	    dev->phy.type == B43_PHYTYPE_LCN40)
 		return;
 
 	hf = b43_hf_read(dev);
@@ -6660,11 +6671,13 @@ static bool b43_txfifo_set(struct b43_wldev *dev,
 
 /*
  * The TX FIFOs of the pre-AC cores with HT, in 256-byte blocks from block 6,
- * BK/BE/VI/VO/BCMC/ATIM: the BCM43227's, and the BCM4331's as wl 7.14 sizes
- * them on the R6400 v1 (mmio-cold).
+ * BK/BE/VI/VO/BCMC/ATIM: the BCM43227's, the BCM4331's as wl 7.14 sizes
+ * them on the R6400 v1 (mmio-cold), and the BCM43142's as wl sizes them on
+ * the HP 2230 (mmio-attach).
  */
 static const u8 b43_txfifo_blocks_nphy[6] = { 9, 98, 22, 14, 14, 5 };
 static const u8 b43_txfifo_blocks_htphy[6] = { 150, 223, 223, 21, 17, 5 };
+static const u8 b43_txfifo_blocks_lcn40[6] = { 9, 58, 22, 14, 14, 5 };
 
 static int b43_txfifo_init_ht(struct b43_wldev *dev)
 {
@@ -6681,6 +6694,8 @@ static int b43_txfifo_init_ht(struct b43_wldev *dev)
 		blocks = b43_txfifo_blocks_nphy;
 	else if (dev->phy.type == B43_PHYTYPE_HT)
 		blocks = b43_txfifo_blocks_htphy;
+	else if (dev->phy.type == B43_PHYTYPE_LCN40)
+		blocks = b43_txfifo_blocks_lcn40;
 	else
 		return 0;
 	for (i = 0; i < 6; i++) {
@@ -6877,10 +6892,16 @@ static int b43_wireless_core_init(struct b43_wldev *dev)
 	 * Cells the stock driver always writes over the microcode's defaults.
 	 * The values are the same on a BCM4352 and a BCM4360, on every channel
 	 * and both driver versions, so none is board data; most are known only
-	 * by their b43.h names. A cell the stock driver writes more than once
-	 * (host flags 4 and 5 gain bits as it goes) takes its final value: the
-	 * end state matches, not the order. The beacon TSF offset depends on
-	 * the mode, see b43_adjust_opmode().
+	 * by their b43.h names. wl writes the same on the BCM43142 but for
+	 * HOSTF5 bit 3 (mmio-attach). A cell the stock driver writes more than
+	 * once (host flags 4 and 5 gain bits as it goes) takes its final value:
+	 * the end state matches, not the order. The beacon TSF offset depends on
+	 * the mode, see b43_adjust_opmode(). HOSTF4 bit 5 turns on the
+	 * microcode's TX aging against AGING_THRSH (832.127 at 0x01B9): with
+	 * the cell at 0, every other frame comes back suppressed on b43-tools'
+	 * virtual chip. wl writes 800 there right before the bit on the
+	 * BCM43142 (mmio-attach); on the AC-PHY
+	 * b43_phy_ac_op_switch_channel() writes it.
 	 *
 	 * The probe-response offload stays off (HOSTF2 bit 0, set by
 	 * b43_phy_ac_op_switch_channel(); the PRMAXTIME below is overwritten
@@ -6888,7 +6909,7 @@ static int b43_wireless_core_init(struct b43_wldev *dev)
 	 * and so is HOSTF5 bit 15, with which the microcode keeps probe
 	 * requests for itself.
 	 */
-	if (dev->dev->core_rev >= 42) {
+	if (dev->dev->core_rev >= 42 || phy->type == B43_PHYTYPE_LCN40) {
 		b43_shm_write16(dev, B43_SHM_SHARED,
 				B43_SHM_SH_MAXBFRAMES, 8);
 		b43_shm_write16(dev, B43_SHM_SHARED,
@@ -6897,10 +6918,14 @@ static int b43_wireless_core_init(struct b43_wldev *dev)
 				B43_SHM_SH_DEFAULTIV, 0x000a);
 		b43_shm_write16(dev, B43_SHM_SHARED,
 				B43_SHM_SH_RFATT, 0x0480);
+		if (phy->type == B43_PHYTYPE_LCN40)
+			b43_shm_write16(dev, B43_SHM_SHARED,
+					B43_SHM_SH_AGING_THRSH, 0x0320);
 		b43_shm_write16(dev, B43_SHM_SHARED,
 				B43_SHM_SH_HOSTF4, 0x0060);
-		b43_shm_write16(dev, B43_SHM_SHARED,
-				B43_SHM_SH_HOSTF5, 0x0088);
+		b43_shm_write16(dev, B43_SHM_SHARED, B43_SHM_SH_HOSTF5,
+				phy->type == B43_PHYTYPE_LCN40 ?
+				0x0080 : 0x0088);
 	}
 
 	/*
@@ -6969,6 +6994,8 @@ static int b43_wireless_core_init(struct b43_wldev *dev)
 	}
 	if (err)
 		goto err_chip_exit;
+	if (phy->type == B43_PHYTYPE_LCN40)
+		b43_mac_switch_freq(dev, 0);
 	b43_rx_lazy_init(dev);
 	/* The microcode drops longer frames, by default those over 2352
 	 * bytes: a QoS data frame with CCMP and a 2304-byte MSDU is longer.

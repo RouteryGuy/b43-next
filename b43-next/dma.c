@@ -942,13 +942,17 @@ static int dmacontroller_setup(struct b43_dmaring *ring)
 			 * R7000 and the agcombo, 1024 on the x86 hybrid, and the
 			 * agcombo's raised descriptor protocol errors on the
 			 * DSL-3580L. The RX side gets bgmac's values in the RX
-			 * branch below.
+			 * branch below. On the BCM43142 wl sets the 128-byte
+			 * bursts alone, from the control's first write (HP 2230,
+			 * mmio-attach).
 			 */
 			if (ring->dev->dev->core_rev >= 40)
 				enable |= B43_DMA64_TXMR_2 |
 					  B43_DMA64_TXBURST_128 |
 					  B43_DMA64_TXPREFETCH_16 |
 					  B43_DMA64_TXPREFETCH_THRESH_8;
+			else if (ring->dev->phy.type == B43_PHYTYPE_LCN40)
+				value |= B43_DMA64_TXBURST_128;
 			if (ring->dev->dma.index_is_addr) {
 				value |= b43_dma_read(ring, B43_DMA64_TXCTL) &
 					 B43_DMA64_TXCTL_KEEP;
@@ -997,11 +1001,13 @@ static int dmacontroller_setup(struct b43_dmaring *ring)
 			 * without prefetch, which limits what the AC cores can
 			 * receive (BCM4360, 5 GHz VHT80: about 300 Mbit/s up).
 			 * Use bgmac's RX values: 128-byte bursts, prefetch 8,
-			 * threshold 1.
+			 * threshold 1. wl gives the BCM43142 the bursts alone.
 			 */
 			if (ring->dev->dev->core_rev >= 40)
 				value |= B43_DMA64_RXBURST_128 |
 					 B43_DMA64_RXPREFETCH_8;
+			else if (ring->dev->phy.type == B43_PHYTYPE_LCN40)
+				value |= B43_DMA64_RXBURST_128;
 			if (ring->dev->dma.index_is_addr) {
 				value |= b43_dma_read(ring, B43_DMA64_RXCTL) &
 					 B43_DMA64_RXCTL_KEEP;
