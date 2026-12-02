@@ -228,6 +228,7 @@ struct b43_phy_n;
 struct b43_phy_lp;
 struct b43_phy_ht;
 struct b43_phy_lcn;
+struct b43_phy_lcn40;
 
 struct b43_phy {
 	/* IOCTL PHY bandwidth bits, 0 until b43_phy_bw_clk_set(). */
@@ -254,6 +255,8 @@ struct b43_phy {
 		struct b43_phy_ht *ht;
 		/* LCN-PHY specific information */
 		struct b43_phy_lcn *lcn;
+		/* LCN40-PHY specific information */
+		struct b43_phy_lcn40 *lcn40;
 		/* AC-PHY specific information */
 		struct b43_phy_ac *ac;
 	};
@@ -514,7 +517,7 @@ void b43_phyop_switch_analog_generic(struct b43_wldev *dev, bool on);
 
 bool b43_is_40mhz(struct b43_wldev *dev);
 unsigned int b43_phy_center_channel(struct b43_wldev *dev);
-void b43_phy_ht_width(struct b43_wldev *dev);
+void b43_phy_bw_reset(struct b43_wldev *dev);
 
 bool b43_phy_force_clock(struct b43_wldev *dev, bool force);
 void b43_phy_bw_clk_set(struct b43_wldev *dev, u32 bits);

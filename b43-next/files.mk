@@ -14,6 +14,8 @@ b43n-phy-ht	:= phy_ht.c tables_phy_ht.c radio_2059.c
 # What the LCN-PHY and the LCN40-PHY share
 b43n-phy-lcn-common := tables_phy_lcn_common.c
 b43n-phy-lcn	:= phy_lcn.c tables_phy_lcn.c $(b43n-phy-lcn-common)
+b43n-phy-lcn40	:= phy_lcn40.c tables_phy_lcn40.c radio_2065.c \
+		   $(b43n-phy-lcn-common)
 b43n-phy-ac	:= phy_ac.c tables_phy_ac.c radio_2069.c radar_ac.c
 
 b43n-leds	:= leds.c

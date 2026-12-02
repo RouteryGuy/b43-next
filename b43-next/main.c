@@ -156,6 +156,7 @@ static const struct bcmn_device_id b43_bcma_tbl[] = {
 	BCMN_CORE(BCMN_MANUF_BCM, BCMN_CORE_80211, 0x1C, BCMN_ANY_CLASS),
 	BCMN_CORE(BCMN_MANUF_BCM, BCMN_CORE_80211, 0x1D, BCMN_ANY_CLASS),
 	BCMN_CORE(BCMN_MANUF_BCM, BCMN_CORE_80211, 0x1E, BCMN_ANY_CLASS),
+	BCMN_CORE(BCMN_MANUF_BCM, BCMN_CORE_80211, 0x21, BCMN_ANY_CLASS),
 	BCMN_CORE(BCMN_MANUF_BCM, BCMN_CORE_80211, 0x28, BCMN_ANY_CLASS),
 	BCMN_CORE(BCMN_MANUF_BCM, BCMN_CORE_80211, 0x2A, BCMN_ANY_CLASS),
 	{},
@@ -1330,7 +1331,8 @@ void b43_dummy_transmission(struct b43_wldev *dev, bool ofdm, bool pa_on)
 	value = (ofdm ? 0x41 : 0x40);
 	b43_write16(dev, B43_MMIO_TXE0_PHYCTL, value);
 	if (phy->type == B43_PHYTYPE_N || phy->type == B43_PHYTYPE_LP ||
-	    phy->type == B43_PHYTYPE_LCN || phy->type == B43_PHYTYPE_AC)
+	    phy->type == B43_PHYTYPE_LCN || phy->type == B43_PHYTYPE_LCN40 ||
+	    phy->type == B43_PHYTYPE_AC)
 		b43_write16(dev, B43_MMIO_TXE0_PHYCTL1, 0x1A02);
 
 	b43_write16(dev, B43_MMIO_TXE0_WM_0, 0x0000);
@@ -1348,6 +1350,7 @@ void b43_dummy_transmission(struct b43_wldev *dev, bool ofdm, bool pa_on)
 	switch (phy->type) {
 	case B43_PHYTYPE_N:
 	case B43_PHYTYPE_LCN:
+	case B43_PHYTYPE_LCN40:
 		b43_write16(dev, B43_MMIO_TXE0_AUX, 0x00D0);
 		break;
 	case B43_PHYTYPE_LP:
@@ -3395,13 +3398,14 @@ static void b43_rate_memory_init(struct b43_wldev *dev)
 		break;
 	case B43_PHYTYPE_AC:
 	case B43_PHYTYPE_LCN:
+	case B43_PHYTYPE_LCN40:
 		/*
 		 * The AC and LCN microcodes reach their rate blocks through the
 		 * direct and basic maps at B43_SHM_SH_OFDMDIRECT and following,
 		 * and 0x480-0x4ff is no table of theirs: the BCM4313's wl
-		 * never touches it. Their basic maps are written at the init,
-		 * by b43_phy_ac_basic_rate_map() and b43_basic_rates_init(),
-		 * and by b43_update_basic_rates().
+		 * never touches it, nor does the BCM43142's. Their basic maps
+		 * are written at the init, by b43_phy_ac_basic_rate_map() and
+		 * b43_basic_rates_init(), and by b43_update_basic_rates().
 		 */
 		break;
 	default:
@@ -3709,6 +3713,15 @@ static void b43_chip_init_mac(struct b43_wldev *dev)
 	}
 }
 
+/*
+ * Whether the PHY's init tunes the channel itself and its stock driver goes
+ * from there to the up without another switch: the LCN40-PHY's
+ */
+static bool b43_phy_init_tunes(struct b43_wldev *dev)
+{
+	return dev->phy.type == B43_PHYTYPE_LCN40;
+}
+
 /* Turn the Analog on and initialize the PHY, then the antenna defaults. */
 static int b43_phy_bringup(struct b43_wldev *dev)
 {
@@ -3719,6 +3732,8 @@ static int b43_phy_bringup(struct b43_wldev *dev)
 	err = b43_phy_init(dev);
 	if (err)
 		return err;
+	if (b43_phy_init_tunes(dev))
+		dev->tuned_chandef = *phy->chandef;
 
 	/* Disable Interference Mitigation. */
 	if (phy->ops->interf_mitigation)
@@ -5527,6 +5542,7 @@ static int b43_op_config(struct ieee80211_hw *hw, int radio_idx, u32 changed)
 	struct ieee80211_conf *conf = &hw->conf;
 	bool ac = phy->type == B43_PHYTYPE_AC;
 	bool recycles = b43_phy_recycles(dev);
+	bool tracks = recycles || b43_phy_init_tunes(dev);
 	bool cac_was = dev->cac_pending;
 	bool retune = true;
 	bool switched = false;
@@ -5561,7 +5577,7 @@ static int b43_op_config(struct ieee80211_hw *hw, int radio_idx, u32 changed)
 		 * b43_op_bss_info_changed(), and the release in between leaves
 		 * it as it is.
 		 */
-		if (recycles)
+		if (tracks)
 			retune = b43_retune_needed(dev, &conf->chandef);
 		if (ac) {
 			bool cac = b43_ac_cac_needed(wl, conf);
@@ -5591,7 +5607,7 @@ static int b43_op_config(struct ieee80211_hw *hw, int radio_idx, u32 changed)
 				b43_switch_channel(dev, phy->channel);
 			}
 			switched = true;
-			if (recycles)
+			if (tracks)
 				dev->tuned_chandef = conf->chandef;
 			if (ac)
 				b43_txbf_update_slots(dev);
@@ -6260,6 +6276,12 @@ static int b43_phy_versioning(struct b43_wldev *dev)
 			unsupported = 1;
 		break;
 #endif
+#ifdef CONFIG_B43_NEXT_PHY_LCN40
+	case B43_PHYTYPE_LCN40:
+		if (phy_rev != 3)
+			unsupported = 1;
+		break;
+#endif
 #ifdef CONFIG_B43_NEXT_PHY_AC
 	case B43_PHYTYPE_AC:
 		if (phy_rev > 1)
@@ -6279,7 +6301,7 @@ static int b43_phy_versioning(struct b43_wldev *dev)
 		analog_type, phy_type, b43_phy_name(dev, phy_type), phy_rev);
 
 	/* Get RADIO versioning */
-	if (b43_is_ac_core(dev)) {
+	if (b43_is_ac_core(dev) || phy_type == B43_PHYTYPE_LCN40) {
 		radio_manuf = 0x17F;
 
 		b43_write16f(dev, B43_MMIO_RADIO24_CONTROL, 0);
@@ -6357,6 +6379,10 @@ static int b43_phy_versioning(struct b43_wldev *dev)
 		break;
 	case B43_PHYTYPE_LCN:
 		if (radio_id != 0x2064)
+			unsupported = 1;
+		break;
+	case B43_PHYTYPE_LCN40:
+		if (radio_id != 0x2065 || radio_rev != 0)
 			unsupported = 1;
 		break;
 	case B43_PHYTYPE_AC:
@@ -8032,6 +8058,7 @@ static void b43_supported_bands(struct b43_wldev *dev, bool *have_2ghz_phy,
 	case B43_PHYTYPE_LP:
 	case B43_PHYTYPE_HT:
 	case B43_PHYTYPE_LCN:
+	case B43_PHYTYPE_LCN40:
 		*have_2ghz_phy = true;
 		*have_5ghz_phy = false;
 		return;

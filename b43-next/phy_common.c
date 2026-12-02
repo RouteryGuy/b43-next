@@ -20,6 +20,7 @@
 #include "phy_lp.h"
 #include "phy_ht.h"
 #include "phy_lcn.h"
+#include "phy_lcn40.h"
 #include "phy_ac.h"
 #include "b43.h"
 #include "main.h"
@@ -56,6 +57,11 @@ int b43_phy_allocate(struct b43_wldev *dev)
 	case B43_PHYTYPE_LCN:
 #ifdef CONFIG_B43_NEXT_PHY_LCN
 		phy->ops = &b43_phyops_lcn;
+#endif
+		break;
+	case B43_PHYTYPE_LCN40:
+#ifdef CONFIG_B43_NEXT_PHY_LCN40
+		phy->ops = &b43_phyops_lcn40;
 #endif
 		break;
 	case B43_PHYTYPE_AC:
@@ -99,7 +105,7 @@ int b43_phy_init(struct b43_wldev *dev)
 		b43_software_rfkill(dev, true);
 	phy->ops->switch_analog(dev, true);
 	if (phy->type == B43_PHYTYPE_HT)
-		b43_phy_ht_width(dev);
+		b43_phy_bw_reset(dev);
 	b43_software_rfkill(dev, false);
 
 	err = ops->init(dev);
@@ -111,9 +117,10 @@ int b43_phy_init(struct b43_wldev *dev)
 
 	/*
 	 * The HT-PHY tuned the channel when its radio came on, before the
-	 * init; its stock driver does not tune it again.
+	 * init, and the LCN40-PHY's init tunes it before its calibrations:
+	 * their stock drivers do not tune it again.
 	 */
-	if (phy->type != B43_PHYTYPE_HT) {
+	if (phy->type != B43_PHYTYPE_HT && phy->type != B43_PHYTYPE_LCN40) {
 		err = b43_switch_channel(dev, phy->channel);
 		if (err) {
 			b43err_restart(dev->wl,
@@ -216,9 +223,10 @@ static inline void assert_mac_suspended(struct b43_wldev *dev)
 {
 	if (!B43_DEBUG)
 		return;
-    /* The AC-PHY checks the MAC state at its entry points, as wl runs it */
-    if (dev->phy.type == B43_PHYTYPE_AC)
-    return;
+	/* The AC and LCN40 PHYs check the MAC state at their entry points */
+	if (dev->phy.type == B43_PHYTYPE_AC ||
+	    dev->phy.type == B43_PHYTYPE_LCN40)
+		return;
 	if ((b43_status(dev) >= B43_STAT_INITIALIZED) &&
 	    (dev->mac_suspended <= 0)) {
 		b43dbg(dev->wl, "PHY/RADIO register access with "
@@ -435,8 +443,9 @@ void b43_phy_take_out_of_reset(struct b43_wldev *dev)
 	}
 }
 
-static int b43_switch_channel_ac(struct b43_wldev *dev,
-				 unsigned int new_channel)
+/* The channel cookie written by the PHY itself, as part of its switch */
+static int b43_switch_channel_own_cookie(struct b43_wldev *dev,
+					 unsigned int new_channel)
 {
 	int err;
 
@@ -453,12 +462,15 @@ int b43_switch_channel(struct b43_wldev *dev, unsigned int new_channel)
 	u16 channelcookie, savedcookie;
 	int err;
 
-	/* The AC microcode's cookie is the chanspec, which the PHY writes
-	 * itself as part of its channel switch. */
-	if (phy->type == B43_PHYTYPE_AC)
-		return b43_switch_channel_ac(dev, new_channel);
-
 	dev->rx_ht_valid = false;
+
+	/*
+	 * The AC microcode's cookie is the chanspec; the LCN40-PHY's stock
+	 * driver writes the channel, unread, with the HT clock forced
+	 * around the whole switch. Both PHYs write it themselves.
+	 */
+	if (phy->type == B43_PHYTYPE_AC || phy->type == B43_PHYTYPE_LCN40)
+		return b43_switch_channel_own_cookie(dev, new_channel);
 
 	/* First we set the channel radio code to prevent the
 	 * firmware from sending ghost packets.
@@ -632,12 +644,14 @@ unsigned int b43_phy_center_channel(struct b43_wldev *dev)
 }
 
 /*
- * The HT-PHY's stock driver, when the width differs from the one the core
- * runs, resets the PHY with the core's new width (IOCTL 0x2055, 0x209d,
- * 0x2093, 0x2095 at 40 MHz on the R6400) and switches the analog on again,
- * between the analog switch of the PHY init and the radio.
+ * The stock driver of the HT-PHY and of the LCN40-PHY, when the width differs
+ * from the one the core runs, resets the PHY with the core's new width
+ * (IOCTL 0x2055, 0x209d, 0x2093, 0x2095 at 40 MHz on the R6400 and on the
+ * HP 2230) and switches the analog on again: the HT-PHY's between the analog
+ * switch of the PHY init and the radio, the LCN40-PHY's in its radio's
+ * switch on.
  */
-void b43_phy_ht_width(struct b43_wldev *dev)
+void b43_phy_bw_reset(struct b43_wldev *dev)
 {
 #ifdef CONFIG_B43_NEXT_BCMA
 	u32 bits = b43_is_40mhz(dev) ? B43_BCMA_IOCTL_PHY_BW_40MHZ :

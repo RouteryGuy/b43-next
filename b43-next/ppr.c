@@ -584,6 +584,42 @@ u8 b43_ppr_load_sprom_r9(struct b43_ppr *ppr, const struct ssbn_sprom *sprom,
 }
 
 /*
+ * The 40 MHz rates of rev 9 and 10 under @maxp, from b43_ppr_load_sprom_r9(),
+ * whose 20 MHz rates they leave as they are: the MCS from mcsbw40*po, every
+ * mode as at 20 MHz, and the legacy OFDM from the MCS as rev 8's.
+ */
+void b43_ppr_load_sprom_r9_40(struct b43_ppr *ppr,
+			      const struct ssbn_sprom *sprom,
+			      enum b43_band band, u8 maxp)
+{
+	static const u8 ofdm_from_mcs[B43_PPR_OFDM_RATES] = {
+		0, 0, 1, 2, 3, 4, 5, 6
+	};
+	const u32 po[B43_BAND_NUM] = {
+		sprom->mcsbw402gpo, sprom->mcsbw405glpo, sprom->mcsbw405gmpo,
+		sprom->mcsbw405ghpo,
+	};
+	enum b43_ppr_mode mode;
+	unsigned int i;
+	u8 *ofdm, *mcs;
+
+	if (WARN_ON_ONCE(band >= B43_BAND_NUM))
+		return;
+
+	for (mode = B43_PPR_SISO; mode < B43_PPR_MODE_NUM; mode++) {
+		mcs = b43_ppr_load_mcs(ppr, B43_PPR_BW_40, mode);
+		for (i = 0; i < 8; i++)
+			mcs[i] = b43_ppr_sub(maxp, b43_ppr_off(po[band], i));
+	}
+	for (mode = B43_PPR_SISO; mode < B43_PPR_OFDM_MODES; mode++) {
+		mcs = ppr->mcs[B43_PPR_BW_40][mode];
+		ofdm = b43_ppr_load_ofdm(ppr, B43_PPR_BW_40, mode);
+		for (i = 0; i < B43_PPR_OFDM_RATES; i++)
+			ofdm[i] = mcs[ofdm_from_mcs[i]];
+	}
+}
+
+/*
  * SROM revision 11, the AC-PHY's. Per-core maxima, maxp2ga on 2.4 GHz and
  * maxp5ga[] over four 5 GHz sub-bands, and power offsets per band, bandwidth
  * and modulation class rather than per rate. Each mcsbw{20,40,80}5g{l,m,h}po
