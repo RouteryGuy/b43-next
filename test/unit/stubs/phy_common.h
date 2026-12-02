@@ -61,4 +61,32 @@ struct b43_phy_operations {
 	unsigned int nr_cal_entries;
 };
 
+/*
+ * A read whose value nobody uses, a potential logic error: the log puts
+ * address and value where they can be compared with the captured ones.
+ * Compiled out when B43_DEBUG is 0. `dev` is evaluated more than once.
+ */
+#define b43_phy_read_log(dev, reg) ({					\
+	u16 __r = (reg), __v = b43_phy_read((dev), __r);		\
+	if (B43_DEBUG)							\
+		b43info((dev)->wl, "phy   rd 0x%04x = 0x%04x\n",		\
+		       __r, __v);					\
+	__v;								\
+})
+#define b43_radio_read_log(dev, reg) ({					\
+	u16 __r = (reg), __v = b43_radio_read((dev), __r);		\
+	if (B43_DEBUG)							\
+		b43info((dev)->wl, "radio rd 0x%04x = 0x%04x\n",		\
+		       __r, __v);					\
+	__v;								\
+})
+#define b43_shm_read16_log(dev, routing, offset) ({			\
+	u16 __o = (offset);						\
+	u16 __v = b43_shm_read16((dev), (routing), __o);		\
+	if (B43_DEBUG)							\
+		b43info((dev)->wl, "shm   rd 0x%04x = 0x%04x\n",		\
+		       __o, __v);					\
+	__v;								\
+})
+
 #endif
