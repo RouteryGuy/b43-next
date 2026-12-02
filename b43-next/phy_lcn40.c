@@ -23,6 +23,13 @@ enum {
 	LCN40_CAL_RCCAL_STAT,
 	LCN40_CAL_TEMP_SENSE,
 	LCN40_CAL_IDLE_TSSI,
+	LCN40_CAL_TXIQLO,
+	LCN40_CAL_PAPD_GAIN,
+	LCN40_CAL_PAPD_VALID,
+	LCN40_CAL_PAPD_LAST,
+	LCN40_CAL_PAPD_IDX,
+	LCN40_CAL_PAPD,
+	LCN40_CAL_PAPD_REGS,
 	LCN40_CAL_TXPWR,
 };
 
@@ -128,6 +135,11 @@ static void b43_phy_lcn40_set_tx_gain(struct b43_wldev *dev,
 		   gains->dac << 7;
 	b43_phy_maskset(dev, B43_PHY_LCN_AFE_DAC_CTL, ~0xfff, dac_ctrl);
 	b43_phy_lcn40_set_tx_gain_override(dev, true);
+}
+
+static u8 b43_phy_lcn40_get_pa_gain(struct b43_wldev *dev)
+{
+	return (b43_phy_read(dev, B43_PHY_LCN_TX_GAIN_OVR_VAL1) & 0x7f00) >> 8;
 }
 
 static void b43_phy_lcn40_set_pa_gain(struct b43_wldev *dev, u8 gain)
@@ -245,6 +257,18 @@ static u8 b43_phy_lcn40_get_current_tx_pwr_idx(struct b43_wldev *dev)
 	return (b43_phy_read(dev, B43_PHY_LCN_TX_PWR_CTRL_CUR_IDX) & 0x1ff) / 2;
 }
 
+static void b43_phy_lcn40_set_tx_iqcc(struct b43_wldev *dev, u16 a, u16 b)
+{
+	u16 iqcc[2] = { a, b };
+
+	b43_lcntab_write_bulk(dev, B43_LCNTAB16(0x0, 0x50), 2, iqcc);
+}
+
+static void b43_phy_lcn40_set_tx_locc(struct b43_wldev *dev, u16 didq)
+{
+	b43_lcntab_write(dev, B43_LCNTAB16(0x0, 0x55), didq);
+}
+
 /*
  * The gains of an index of the TX power table and, once the TX I/Q-LO
  * calibration has filled the table, its coefficients: wl writes them on no
@@ -265,6 +289,11 @@ static void b43_phy_lcn40_load_tx_pwr_index(struct b43_wldev *dev, u8 index)
 	b43_phy_lcn40_set_pa_gain(dev, (gain >> 24) & 0x7f);
 	b43_phy_lcn40_set_bbmult(dev, (iq >> 20) & 0xff);
 	b43_phy_lcn40_set_tx_gain_override(dev, true);
+	if (dev->phy.lcn40->tx_iqlo_done) {
+		b43_phy_lcn40_set_tx_iqcc(dev, (iq >> 10) & 0x3ff, iq & 0x3ff);
+		b43_phy_lcn40_set_tx_locc(dev, b43_lcntab_read(dev,
+				B43_LCNTAB32(0x7, 0x1c0 + index)));
+	}
 
 	b43_phy_maskset(dev, 0x6a6, ~0x1fff,
 		8 * b43_lcntab_read(dev, B43_LCNTAB32(0x7, 0x240 + index)));
@@ -397,6 +426,25 @@ static void b43_phy_lcn40_sense_setup(struct b43_wldev *dev)
 	udelay(10);
 	b43_phy_mask(dev, 0x4e5, ~0x1);
 	b43_phy_mask(dev, 0x4de, ~0x4000);
+}
+
+/*
+ * 0x410's bit 7 as the LCN-PHY's deaf mode, with 0xa00 and 0x440's bit 0 as
+ * around the tune; wl pulses the latter on entering
+ */
+static void b43_phy_lcn40_deaf_mode(struct b43_wldev *dev, bool deaf)
+{
+	if (deaf) {
+		b43_phy_write(dev, 0xa00, 0);
+		b43_phy_mask(dev, 0x440, ~0x1);
+		b43_phy_set(dev, 0x440, 0x1);
+		b43_phy_mask(dev, 0x440, ~0x1);
+		b43_phy_set(dev, 0x410, 0x80);
+	} else {
+		b43_phy_write(dev, 0xa00, 0xff);
+		b43_phy_set(dev, 0x440, 0x1);
+		b43_phy_mask(dev, 0x410, ~0x80);
+	}
 }
 
 /*
@@ -1063,6 +1111,881 @@ static int b43_phy_lcn40_set_channel(struct b43_wldev *dev)
 	return 0;
 }
 
+/**************************************************
+ * Calibrations.
+ **************************************************/
+
+/*
+ * The LCN-PHY's tone of the I/Q calibration, with wl's setup of the sense
+ * registers and 0x49c's bit 0 around it. At 40 MHz the samples are at
+ * 80 MHz: wl loads table 0x15 with every fifth of them and, with 0x63f's
+ * bit 5 and their count in 0x642's high byte, table 0x1b with them all.
+ */
+static void b43_phy_lcn40_start_tx_tone(struct b43_wldev *dev, s32 freq,
+					u16 max)
+{
+	bool bw40 = b43_is_40mhz(dev);
+	u32 samples[64], play[64];
+	u16 n;
+	int i;
+
+	b43_phy_lcn40_sense_setup(dev);
+	b43_phy_set(dev, 0x49c, 0x1);
+	b43_phy_lcn40_deaf_mode(dev, true);
+	n = b43_lcn_tone_samples(freq, max, true, bw40 ? 80 : 40, samples);
+	for (i = 0; i < n; i++)
+		play[i] = samples[bw40 ? 5 * i % n : i];
+	b43_phy_mask(dev, 0x6d6, ~0x3);
+	b43_phy_set(dev, B43_PHY_LCN_CALIB_CLK_EN, 0x8);
+	b43_lcntab_write_bulk(dev, B43_LCNTAB32(0x15, 0), n, play);
+
+	b43_phy_set(dev, B43_PHY_LCN_CALIB_CLK_EN, 0x8080);
+	b43_phy_maskset(dev, 0x642, ~0x7f, n - 1);
+	b43_phy_maskset(dev, 0x640, 0, 0xffff);
+	b43_phy_maskset(dev, 0x641, 0, 0);
+	b43_phy_set(dev, B43_PHY_LCN_IQLO_CAL_G_CTL, 0x8000);
+	/* The play's status, which wl reads at once */
+	for (i = 0; i < 100 && !(b43_phy_read(dev, 0x644) & 0x2); i++)
+		udelay(10);
+
+	if (bw40) {
+		b43_phy_set(dev, 0x63f, 0x20);
+		b43_phy_maskset(dev, 0x642, ~0x7f00, (n - 1) << 8);
+		b43_lcntab_write_bulk(dev, B43_LCNTAB32(0x1b, 0), n, samples);
+	}
+}
+
+/* As the LCN-PHY's; the play outside the I/Q calibration is not in the capture */
+static void b43_phy_lcn40_stop_tx_tone(struct b43_wldev *dev)
+{
+	int i;
+
+	B43_WARN_ON(b43_phy_read(dev, 0x644) & 0x1);
+	if (b43_phy_read(dev, 0x644) & 0x2)
+		b43_phy_mask(dev, B43_PHY_LCN_IQLO_CAL_G_CTL, (u16)~0x8000);
+	for (i = 0; i < 100 && (b43_phy_read(dev, 0x644) & 0x2); i++)
+		udelay(10);
+	b43_phy_write(dev, 0x6d6, 0x1);
+	b43_phy_mask(dev, B43_PHY_LCN_CALIB_CLK_EN, ~0x8);
+	b43_phy_mask(dev, B43_PHY_LCN_CALIB_CLK_EN, ~0x80);
+	b43_phy_lcn40_deaf_mode(dev, false);
+	b43_phy_mask(dev, 0x49c, ~0x1);
+	if (b43_is_40mhz(dev))
+		b43_phy_mask(dev, 0x63f, ~0x20);
+}
+
+/* The radio registers the TX I/Q-LO calibration's loopback saves */
+static const u16 b43_lcn40_iqlo_loopback_regs[] = {
+	0x0cd, 0x01f, 0x01c, 0x018, 0x0c2, 0x024, 0x042, 0x0c8, 0x072, 0x0c9,
+	0x0ce, 0x025, 0x047, 0x01e, 0x020, 0x0d8, 0x0a7, 0x10f, 0x0c4, 0x078,
+	0x026, 0x104, 0x0c5, 0x02d, 0x10e,
+};
+
+/*
+ * The LCN-PHY's loopback, on the 2065 and the RF overrides 0x576 and 0x577,
+ * the radio's fields as wl's 2 GHz one without txalpfbyp; wl reads 0x4fb in
+ * it, @save_4fb, for the gain it restores after
+ */
+static u16 b43_phy_lcn40_tx_iqlo_loopback(struct b43_wldev *dev, u16 *save,
+					  u16 *save_4fb)
+{
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(b43_lcn40_iqlo_loopback_regs); i++)
+		save[i] = b43_radio_read(dev, b43_lcn40_iqlo_loopback_regs[i]);
+	b43_phy_set(dev, B43_PHY_LCN_RF_OVR_VAL0, 0x4000);
+	b43_phy_set(dev, B43_PHY_LCN_RF_OVR0, 0x1000);
+	b43_phy_mask(dev, B43_PHY_LCN_RF_OVR_VAL0, ~0x2000);
+	b43_phy_set(dev, B43_PHY_LCN_RF_OVR0, 0x800);
+	b43_phy_set(dev, B43_PHY_LCN40_AFE_CTL_OVR_VAL1, 0x4000);
+	b43_phy_set(dev, B43_PHY_LCN40_AFE_CTL_OVR1, 0x400);
+	b43_phy_set(dev, B43_PHY_LCN40_AFE_CTL_OVR_VAL1, 0x1f);
+	b43_phy_set(dev, B43_PHY_LCN40_AFE_CTL_OVR1, 0x1);
+	*save_4fb = b43_phy_read(dev, B43_PHY_LCN_TX_GAIN_OVR_VAL1);
+	b43_phy_set(dev, 0x44b, 0x4);
+	b43_phy_set(dev, B43_PHY_LCN40_AFE_CTL_OVR_VAL1, 0x2000);
+	b43_phy_set(dev, B43_PHY_LCN40_AFE_CTL_OVR1, 0x200);
+	b43_phy_set(dev, B43_PHY_LCN_CALIB_CLK_EN, 0x8000);
+	b43_phy_set(dev, B43_PHY_LCN_CALIB_CLK_EN, 0x80);
+
+	b43_radio_set(dev, 0x0c2, 0x8000);
+	b43_radio_set(dev, 0x01f, 0x4);
+	b43_radio_set(dev, 0x01c, 0x2);
+	b43_radio_set(dev, 0x018, 0x1);
+	b43_radio_set(dev, 0x0d8, 0x1);
+	b43_radio_set(dev, 0x024, 0x1);
+	b43_radio_mask(dev, 0x072, ~0x1);
+	b43_radio_set(dev, 0x0c9, 0x400);
+	b43_radio_mask(dev, 0x018, ~0x70);
+	b43_radio_set(dev, 0x0cd, 0x8000);
+	b43_radio_2065_mod(dev, 0x042, 0xfec0, 0x6cc0);
+	b43_radio_set(dev, 0x0c8, 0xfc);
+	b43_radio_2065_mod(dev, 0x01c, 0xf4, 0x84);
+	b43_radio_2065_mod(dev, 0x01f, 0x7, 0x5);
+	b43_radio_set(dev, 0x0ce, 0x8000);
+	b43_radio_set(dev, 0x0cd, 0x1);
+	b43_radio_set(dev, 0x0c2, 0x6000);
+	b43_radio_2065_mod(dev, 0x025, 0x3ff, 0xa3);
+	b43_radio_2065_mod(dev, 0x024, 0x700, 0x200);
+	b43_radio_set(dev, 0x0c8, 0x100);
+	b43_radio_2065_mod(dev, 0x047, 0xf00, 0x500);
+	b43_radio_2065_mod(dev, 0x01e, 0x3fff, 0x1558);
+
+	return b43_phy_read(dev, 0x4d7);
+}
+
+static void b43_phy_lcn40_tx_iqlo_loopback_cleanup(struct b43_wldev *dev,
+						   const u16 *save)
+{
+	int i;
+
+	b43_phy_mask(dev, B43_PHY_LCN_RF_OVR0, ~0x1000);
+	b43_phy_mask(dev, B43_PHY_LCN_RF_OVR0, ~0x800);
+	b43_phy_mask(dev, B43_PHY_LCN40_AFE_CTL_OVR1, ~0x400);
+	b43_phy_mask(dev, B43_PHY_LCN40_AFE_CTL_OVR1, ~0x1);
+	b43_phy_mask(dev, B43_PHY_LCN40_AFE_CTL_OVR1, ~0x200);
+	for (i = 0; i < ARRAY_SIZE(b43_lcn40_iqlo_loopback_regs); i++)
+		b43_radio_write(dev, b43_lcn40_iqlo_loopback_regs[i], save[i]);
+}
+
+static void b43_phy_lcn40_clear_radio_loft(struct b43_wldev *dev)
+{
+	int i;
+
+	for (i = 0; i < 4; i++)
+		b43_radio_write(dev, 0x05c + i, 0x88);
+}
+
+/*
+ * As the LCN-PHY's, with brcmsmac's six commands and wl's saves: 0x44b,
+ * the sense registers and 0x6f0, and 0x4a4 written back whole. What it sets
+ * 0x59a-0x59d to is not known to come from anything.
+ */
+static void b43_phy_lcn40_tx_iqlo_cal(struct b43_wldev *dev)
+{
+	static const u16 cmds[] = {
+		0x8434, 0x8334, 0x8084, 0x8267, 0x8056, 0x8234,
+	};
+	static const u16 cmd_nums[] = {
+		0x7a97, 0x7a97, 0x7a97, 0x7a87, 0x7a87, 0x7b97,
+	};
+	static const u16 save_regs[] = { 0x410, 0x4de, 0x4e6, 0x4e5 };
+	u16 save_rf[ARRAY_SIZE(b43_lcn40_iqlo_loopback_regs)];
+	u16 save[ARRAY_SIZE(save_regs)], coeffs[11] = { 0 };
+	u16 save_rxfe, save_calib, save_44b, save_6f0, save_4a4, save_4db;
+	u16 save_4d7, save_4fb, old_ctrl;
+	struct lcn40_tx_gains old_gains, cur_gains;
+	bool old_override;
+	int i;
+
+	save_rxfe = b43_phy_read(dev, B43_PHY_LCN_RXFE_CLK_EN);
+	save_calib = b43_phy_read(dev, B43_PHY_LCN_CALIB_CLK_EN);
+	save_44b = b43_phy_read(dev, 0x44b);
+	for (i = 0; i < ARRAY_SIZE(save_regs); i++)
+		save[i] = b43_phy_read(dev, save_regs[i]);
+	save_6f0 = b43_phy_read(dev, 0x6f0);
+	b43_phy_set(dev, B43_PHY_LCN_CALIB_CLK_EN, 0x40);
+
+	b43_phy_lcn40_clear_radio_loft(dev);
+	/* wl's 0x0a0a at 69, whose origin is not known */
+	coeffs[5] = 0x0a0a;
+	b43_lcntab_write_bulk(dev, B43_LCNTAB16(0x0, 64), 11, coeffs);
+	coeffs[5] = 0;
+	b43_phy_write(dev, B43_PHY_LCN_CALIB_CLK_EN, 0xffff);
+	b43_phy_set(dev, 0x503, 0x8);
+	old_ctrl = b43_phy_lcn40_get_tx_pwr_ctrl(dev);
+	save_4a4 = b43_phy_read(dev, B43_PHY_LCN_TX_PWR_CTRL_CMD);
+	b43_phy_set(dev, B43_PHY_LCN_TX_PWR_CTRL_CMD, 0x1000);
+	b43_phy_lcn40_set_tx_pwr_ctrl(dev, B43_LCN_TX_PWR_CTRL_OFF);
+	save_4db = b43_phy_read(dev, B43_PHY_LCN_TX_PWR_CTRL_RF_CTL2);
+	b43_phy_maskset(dev, B43_PHY_LCN_TX_PWR_CTRL_RF_CTL2, ~0x3ff, 0x2a6);
+	b43_phy_maskset(dev, B43_PHY_LCN_TX_PWR_CTRL_RF_CTL2, ~0x7000, 2 << 12);
+	b43_phy_maskset(dev, 0x59a, ~0xf1, 0xd1);
+	b43_phy_maskset(dev, 0x59b, ~0xd5, 0x54);
+	b43_phy_maskset(dev, 0x59c, ~0xd7, 0x55);
+	b43_phy_maskset(dev, 0x59c, ~0x3400, 0x1400);
+	b43_phy_maskset(dev, 0x59d, ~0x1400, 0x1000);
+	b43_phy_maskset(dev, 0x59d, ~0xd3, 0x53);
+	b43_phy_write(dev, 0x6f0, 0x7);
+	save_4d7 = b43_phy_lcn40_tx_iqlo_loopback(dev, save_rf, &save_4fb);
+
+	old_override = b43_phy_read(dev, B43_PHY_LCN_AFE_CTL_OVR) & 0x40;
+	if (old_override)
+		b43_phy_lcn40_get_tx_gain(dev, &old_gains);
+	b43_phy_lcn40_get_tx_gain(dev, &cur_gains);
+	b43_phy_lcn40_set_tx_gain(dev, &cur_gains);
+	b43_phy_write(dev, B43_PHY_LCN_IQLO_CAL_G_CTL, 0xaa9);
+	b43_phy_write(dev, 0x93d, 0xc0);
+	b43_lcntab_write_bulk(dev, B43_LCNTAB16(0x0, 0),
+			      ARRAY_SIZE(b43_lcntab_iqcal_loft_ladder),
+			      b43_lcntab_iqcal_loft_ladder);
+	b43_lcntab_write_bulk(dev, B43_LCNTAB16(0x0, 32),
+			      ARRAY_SIZE(b43_lcntab_iqcal_ir_ladder),
+			      b43_lcntab_iqcal_ir_ladder);
+	b43_phy_lcn40_start_tx_tone(dev, 2500, 88);
+	b43_phy_write(dev, B43_PHY_LCN_CALIB_CLK_EN, 0xffff);
+
+	for (i = 0; i < ARRAY_SIZE(cmds); i++) {
+		b43_phy_set(dev, 0x6d6, 0x4);
+		b43_phy_write(dev, B43_PHY_LCN_IQLO_CAL_NUM, cmd_nums[i]);
+		b43_phy_write(dev, B43_PHY_LCN_IQLO_CAL_CMD, cmds[i]);
+		if (!b43_lcn_iqcal_wait(dev)) {
+			b43err(dev->wl, "TX I/Q-LO calibration timed out\n");
+			goto cleanup;
+		}
+		b43_lcntab_read_bulk(dev, B43_LCNTAB16(0x0, 96), 11, coeffs);
+		b43_lcntab_write_bulk(dev, B43_LCNTAB16(0x0, 64), 11, coeffs);
+		b43_lcntab_read_log(dev, B43_LCNTAB16(0x0, 96), 11);
+	}
+	b43_lcntab_read_bulk(dev, B43_LCNTAB16(0x0, 96), 11, coeffs);
+	b43_lcntab_write_bulk(dev, B43_LCNTAB16(0x0, 80), 4, coeffs);
+	b43_lcntab_write_bulk(dev, B43_LCNTAB16(0x0, 85), 2, &coeffs[5]);
+
+cleanup:
+	b43_phy_lcn40_stop_tx_tone(dev);
+	b43_phy_lcn40_tx_iqlo_loopback_cleanup(dev, save_rf);
+	b43_phy_maskset(dev, B43_PHY_LCN_TX_GAIN_OVR_VAL1, 0xff,
+			save_4fb & 0xff00);
+	b43_phy_write(dev, 0x4d7, save_4d7);
+	b43_phy_write(dev, B43_PHY_LCN_TX_PWR_CTRL_RF_CTL2, save_4db);
+	b43_phy_write(dev, B43_PHY_LCN_IQLO_CAL_G_CTL, 0);
+	if (old_override)
+		b43_phy_lcn40_set_tx_gain(dev, &old_gains);
+	b43_phy_write(dev, B43_PHY_LCN_TX_PWR_CTRL_CMD, save_4a4);
+	b43_phy_lcn40_set_tx_pwr_ctrl(dev, old_ctrl);
+	b43_phy_write(dev, B43_PHY_LCN_CALIB_CLK_EN, save_calib);
+	b43_phy_write(dev, B43_PHY_LCN_RXFE_CLK_EN, save_rxfe);
+	b43_phy_write(dev, 0x44b, save_44b);
+	for (i = 0; i < ARRAY_SIZE(save_regs); i++)
+		b43_phy_write(dev, save_regs[i], save[i]);
+	b43_phy_write(dev, 0x6f0, save_6f0);
+}
+
+/* As the LCN-PHY's; whether wl calibrates again on a large LO is not seen */
+static void b43_phy_lcn40_get_radio_loft(struct b43_wldev *dev, u16 *raw)
+{
+	int i;
+
+	for (i = 0; i < 4; i++) {
+		b43_radio_read_log(dev, 0x05c + i);
+		raw[i] = b43_radio_read(dev, 0x05c + i);
+	}
+}
+
+/* The coefficients into the TX power table, each write inside wl's 0x44b */
+static void b43_phy_lcn40_load_tx_iqlo(struct b43_wldev *dev, u16 a, u16 b,
+				       u16 didq)
+{
+	u32 val, loft = didq;
+	u16 save;
+	int i;
+
+	for (i = 0; i < 128; i++) {
+		val = b43_lcntab_read(dev, B43_LCNTAB32(0x7, 0x140 + i));
+		val = (val & 0xfff00000) | ((u32)(a & 0x3ff) << 10) |
+		      (b & 0x3ff);
+		save = b43_lcn40tab_txpwr_lock(dev);
+		b43_lcntab_write(dev, B43_LCNTAB32(0x7, 0x140 + i), val);
+		b43_lcn40tab_txpwr_unlock(dev, save);
+		save = b43_lcn40tab_txpwr_lock(dev);
+		b43_lcntab_write(dev, B43_LCNTAB32(0x7, 0x1c0 + i), loft);
+		b43_lcn40tab_txpwr_unlock(dev, save);
+	}
+}
+
+/*
+ * As the LCN-PHY's, at index 60, once, with the I/Q calibration's OFDM
+ * filter and 0x682's bits 0-8 set around it
+ */
+static void b43_phy_lcn40_txpwrtbl_iqlo_cal(struct b43_wldev *dev)
+{
+	struct b43_phy_lcn40 *lcn40 = dev->phy.lcn40;
+	u16 save_ctrl = b43_phy_lcn40_get_tx_pwr_ctrl(dev);
+	u8 save_idx = lcn40->tx_pwr_curr_idx;
+	struct lcn40_tx_gains old_gains;
+	u16 save_682, iqcc[2], didq;
+	u8 save_pa_gain, save_bbmult;
+
+	b43_cal_begin(dev, B43_CAL_TXIQLO);
+	b43_phy_lcn40_get_tx_gain(dev, &old_gains);
+	save_pa_gain = b43_phy_lcn40_get_pa_gain(dev);
+	save_bbmult = b43_phy_lcn40_get_bbmult(dev);
+	b43_phy_lcn40_set_tx_pwr_by_index(dev, 60);
+	save_682 = b43_phy_read(dev, 0x682);
+	b43_phy_write(dev, 0x682, save_682 | 0x1ff);
+	b43_phy_lcn40_load_tx_filter(dev, b43_lcn40_tx_filter_regs[1],
+				     b43_lcn40tab_tx_filter_iqcal);
+
+	b43_phy_lcn40_tx_iqlo_cal(dev);
+	b43_phy_lcn40_get_radio_loft(dev, lcn40->loft);
+	didq = b43_lcntab_read(dev, B43_LCNTAB16(0x0, 85));
+	b43_lcntab_read_bulk(dev, B43_LCNTAB16(0x0, 80), 2, iqcc);
+	b43_phy_lcn40_load_tx_iqlo(dev, iqcc[0], iqcc[1], didq);
+	lcn40->txiqcc[0] = sign_extend32(iqcc[0], 9);
+	lcn40->txiqcc[1] = sign_extend32(iqcc[1], 9);
+	lcn40->txdidq = didq;
+	lcn40->tx_iqlo_done = true;
+	b43_cal_report(dev, LCN40_CAL_TXIQLO, lcn40->txiqcc[0],
+		       lcn40->txiqcc[1], lcn40->txdidq, lcn40->loft[0],
+		       lcn40->loft[1], lcn40->loft[2], lcn40->loft[3]);
+
+	b43_phy_lcn40_set_bbmult(dev, save_bbmult);
+	b43_phy_lcn40_set_pa_gain(dev, save_pa_gain);
+	b43_phy_lcn40_set_tx_gain(dev, &old_gains);
+	if (save_ctrl != B43_LCN_TX_PWR_CTRL_OFF)
+		b43_phy_lcn40_set_tx_pwr_ctrl(dev, save_ctrl);
+	else
+		b43_phy_lcn40_set_tx_pwr_by_index(dev, save_idx);
+	b43_phy_write(dev, 0x682, save_682);
+	b43_phy_lcn40_load_tx_filter(dev, b43_lcn40_tx_filter_regs[1],
+				     b43_phy_lcn40_tx_filter(dev, 1, 0));
+}
+
+/* Off, wl clears 0x86d's bit 0, as read into @r86d; back on, restores it */
+static void b43_phy_lcn40_papd_comp(struct b43_wldev *dev, bool enable,
+				    u16 *r86d)
+{
+	int i;
+
+	if (!enable) {
+		*r86d = b43_phy_read(dev, 0x86d);
+		b43_phy_mask(dev, 0x86d, ~0x1);
+	}
+	b43_phy_maskset(dev, 0x676, ~0x80, enable ? 0x80 : 0);
+	b43_phy_maskset(dev, B43_PHY_LCN_CALIB_CLK_EN, ~0x1, enable);
+	for (i = 0; i < 3; i++)
+		b43_phy_maskset(dev, 0x86c, ~(0x4 << (4 * i)),
+				enable ? 0x4 << (4 * i) : 0);
+	if (enable)
+		b43_phy_maskset(dev, 0x86d, ~0x1, *r86d & 0x1);
+}
+
+/* The overrides wl sets three times in a PAPD round, 0x4de's bit 9 pulsed */
+static void b43_phy_lcn40_papd_ovr(struct b43_wldev *dev, bool enable)
+{
+	b43_phy_maskset(dev, B43_PHY_LCN_RF_OVR0, ~0x1, enable);
+	b43_phy_maskset(dev, B43_PHY_LCN_RF_OVR2, ~0x1400, enable ? 0x1400 : 0);
+	b43_phy_maskset(dev, B43_PHY_LCN_RF_OVR3, ~0x80, enable ? 0x80 : 0);
+	b43_phy_maskset(dev, 0x53f, ~0xb, enable ? 0xb : 0);
+	b43_phy_maskset(dev, 0x571, ~0x3, enable ? 0x3 : 0);
+	b43_phy_maskset(dev, 0x4de, ~0x200, enable ? 0x200 : 0);
+}
+
+/* The RX gain the PAPD engine sees, the search's k in 0x53e's bits 9-12 */
+static void b43_phy_lcn40_papd_rx_gain(struct b43_wldev *dev, bool trsw,
+				       u16 r4b1, u16 r53e, u16 r570)
+{
+	b43_phy_maskset(dev, B43_PHY_LCN_RF_OVR_VAL0, ~0x1, trsw);
+	b43_phy_maskset(dev, B43_PHY_LCN_RF_OVR_VAL2, (u16)~0x9000, r4b1);
+	b43_phy_mask(dev, B43_PHY_LCN_RF_OVR_VAL3, ~0xf00);
+	b43_phy_maskset(dev, 0x53e, ~0x1e7f, r53e & 0x1e7f);
+	b43_phy_maskset(dev, 0x570, ~0x30, r570);
+	b43_phy_mask(dev, 0x4de, ~0xf0);
+}
+
+/*
+ * One run of the LCN-PHY's PAPD engine, with the LCN40-PHY's setup: the long
+ * one for the gain search (@measure) and the final run of the last round,
+ * the short one for the final runs of the others
+ */
+static bool b43_phy_lcn40_papd_run(struct b43_wldev *dev, bool measure,
+				   bool full)
+{
+	int i;
+
+	b43_phy_set(dev, 0x6a3, 0x1);
+	b43_phy_mask(dev, 0x6a3, ~0x1);
+	b43_phy_mask(dev, 0x6a3, ~0x2);
+	for (i = 0; i < 64; i++)
+		b43_lcntab_write(dev, B43_LCNTAB32(0x18, i), 0x80000);
+
+	b43_phy_write(dev, 0x67a, 0x3);
+	b43_phy_write(dev, 0x673, 0x18ce);
+	b43_phy_write(dev, 0x679, 0);
+	b43_phy_write(dev, 0x674, 0x500);
+	b43_phy_write(dev, 0x675, 0x3f);
+	b43_phy_write(dev, 0x670, 0x681);
+	b43_phy_write(dev, 0x68c, 0x49);
+	b43_phy_write(dev, 0x6c9, 0x1000);
+	b43_phy_write(dev, 0x6c8, 0);
+	b43_phy_write(dev, 0x689, 0x23);
+	b43_phy_write(dev, 0x67f, 0x27);
+	b43_phy_write(dev, 0x680, 0xff);
+	b43_phy_write(dev, 0x681, 0x13f);
+	b43_phy_write(dev, 0x6ce, 0);
+	b43_phy_write(dev, 0x6cb, 0);
+	b43_phy_write(dev, 0x6cc, measure);
+	b43_phy_write(dev, 0x6cd, 0);
+	b43_phy_write(dev, 0x69d, 0x7ff);
+	b43_phy_write(dev, 0x6a4, 0);
+	b43_phy_write(dev, 0x6a5, 0);
+	b43_phy_write(dev, 0x6a1, 0x200);
+	b43_phy_write(dev, 0x6a2, 0);
+	b43_phy_write(dev, 0x67e, full ? 0xdb : 0x19);
+	b43_phy_write(dev, 0x687, 0x60);
+	b43_phy_write(dev, 0x640, full ? 0x112f : 0x207);
+	b43_phy_write(dev, 0x677, 0);
+	if (b43_is_40mhz(dev)) {
+		b43_lcntab_write_bulk(dev, B43_LCNTAB32(21, 0),
+				      ARRAY_SIZE(b43_lcn40tab_papd_samples_40mhz),
+				      b43_lcn40tab_papd_samples_40mhz);
+		b43_phy_write(dev, 0x642,
+			      ARRAY_SIZE(b43_lcn40tab_papd_samples_40mhz) - 1);
+		b43_phy_write(dev, 0x67b, 1400);
+	} else {
+		b43_lcntab_write_bulk(dev, B43_LCNTAB32(21, 0),
+				      ARRAY_SIZE(b43_lcntab_papd_samples),
+				      b43_lcntab_papd_samples);
+		b43_phy_write(dev, 0x642, ARRAY_SIZE(b43_lcntab_papd_samples) - 1);
+		b43_phy_write(dev, 0x67b, 1000);
+	}
+	b43_phy_write(dev, 0x67c, full ? 0x40cd : 0x47cf);
+	b43_phy_write(dev, 0x67d, 0);
+	b43_phy_lcn40_set_bbmult(dev, 0);
+	b43_phy_set(dev, 0x6d3, 0x8000);
+	b43_phy_mask(dev, 0x6d3, (u16)~0x8000);
+	b43_phy_write(dev, 0x68b, 0);
+
+	b43_phy_write(dev, 0x676, 0xb8a1);
+	for (i = 0; i < 1000; i++) {
+		if (!(b43_phy_read(dev, 0x676) & 0x1))
+			return true;
+		udelay(10);
+	}
+	b43err(dev->wl, "PAPD calibration timed out\n");
+	return false;
+}
+
+/* The window of the response's power the gain search keeps, end excluded */
+#define B43_LCN40_PAPD_PWR_MIN		0x20000
+#define B43_LCN40_PAPD_PWR_END		0x40000
+#define B43_LCN40_PAPD_GAIN_MAX		9
+
+/*
+ * wl's search of the RX gain on the power of the engine's response (0x6ba,
+ * 0x6bb): k from 5 toward the window by steps of 3, 2 and 1 within
+ * [0, B43_LCN40_PAPD_GAIN_MAX], one long run each, the run after the last
+ * step measured but not used
+ */
+static u8 b43_phy_lcn40_papd_gain_search(struct b43_wldev *dev)
+{
+	int step, k = 5;
+	s32 i, q, pwr;
+
+	for (step = 3; step >= 0; step--) {
+		b43_phy_lcn40_papd_rx_gain(dev, false, 0, k << 9, 0);
+		if (!b43_phy_lcn40_papd_run(dev, true, true))
+			break;
+		i = sign_extend32(b43_phy_read(dev, 0x6ba), 11);
+		q = sign_extend32(b43_phy_read(dev, 0x6bb), 11);
+		b43_cal_report(dev, LCN40_CAL_PAPD_GAIN, k, i, q);
+		pwr = i * i + q * q;
+		if (pwr < B43_LCN40_PAPD_PWR_MIN)
+			k -= step;
+		else if (pwr >= B43_LCN40_PAPD_PWR_END)
+			k += step;
+		else
+			break;
+		k = clamp(k, 0, B43_LCN40_PAPD_GAIN_MAX);
+	}
+	return k;
+}
+
+/* What a PAPD round saves of the PHY and of the radio, in wl's order */
+static const u16 b43_lcn40_papd_phy_regs[] = {
+	0x685, 0x4eb, 0x410, 0x4de, 0x4e6, 0x4e5, 0x49c, 0x631, 0x6d6, 0x6da,
+	0x577, 0x576, 0x44c, 0x44d, 0x938, 0x939, 0x4b0, 0x4b1, 0x573, 0x572,
+	0x575, 0x574,
+};
+
+/* 0x072 twice, as wl */
+static const u16 b43_lcn40_papd_radio_regs[] = {
+	0x0c2, 0x0c4, 0x0c5, 0x0c6, 0x0c7, 0x0c8, 0x0cc, 0x0cd, 0x024, 0x047,
+	0x026, 0x042, 0x03e, 0x0b8, 0x03b, 0x072, 0x078, 0x10f, 0x10c, 0x0a0,
+	0x09f, 0x038, 0x027, 0x034, 0x021, 0x072,
+};
+
+/* The calibration's registers wl reads at a round's end and writes back */
+static const u16 b43_lcn40_papd_cal_regs[] = {
+	0x671, 0x673, 0x674, 0x675, 0x679, 0x676, 0x6da,
+};
+
+/* The 2065's loopback for the PAPD engine */
+static void b43_radio_2065_papd_loopback(struct b43_wldev *dev)
+{
+	b43_radio_set(dev, 0x0cd, 0x10);
+	b43_radio_set(dev, 0x021, 0x2);
+	b43_radio_set(dev, 0x0cc, 0x8000);
+	b43_radio_set(dev, 0x021, 0x1);
+	b43_radio_set(dev, 0x021, 0xc0);
+	b43_radio_set(dev, 0x021, 0x10);
+	b43_radio_write(dev, 0x03b, 0x1);
+	b43_phy_set(dev, B43_PHY_LCN_RF_OVR2, 0x800);
+	b43_phy_mask(dev, B43_PHY_LCN_RF_OVR_VAL2, ~0x4000);
+	b43_radio_set(dev, 0x0c7, 0x1000);
+	b43_radio_mask(dev, 0x047, ~0x70);
+	b43_radio_set(dev, 0x0c6, 0x1);
+	b43_radio_mask(dev, 0x047, ~0x7);
+	b43_radio_set(dev, 0x0b8, 0x1);
+	b43_radio_set(dev, 0x03e, 0x1);
+	b43_radio_set(dev, 0x0cd, 0x200);
+	b43_radio_set(dev, 0x03e, 0x4);
+	b43_radio_set(dev, 0x0cd, 0x100);
+	b43_radio_set(dev, 0x03e, 0x2);
+	b43_radio_set(dev, 0x0cd, 0x2000);
+	b43_radio_set(dev, 0x034, 0x1);
+	b43_radio_set(dev, 0x0cc, 0x800);
+	b43_radio_mask(dev, 0x026, ~0x1);
+	b43_radio_set(dev, 0x0c4, 0x80);
+	b43_radio_set(dev, 0x0c4, 0x2);
+	b43_radio_mask(dev, 0x026, ~0x8);
+	b43_radio_mask(dev, 0x027, ~0x1);
+	b43_radio_set(dev, 0x0c4, 0x8);
+	b43_radio_mask(dev, 0x072, ~0x20);
+	b43_radio_set(dev, 0x0cd, 0x40);
+	b43_radio_set(dev, 0x0c5, 0x8);
+	b43_radio_set(dev, 0x09f, 0x1);
+	b43_radio_set(dev, 0x0c5, 0x4);
+	b43_radio_set(dev, 0x09f, 0x2);
+	b43_radio_set(dev, 0x0cc, 0x40);
+	b43_radio_set(dev, 0x038, 0x1);
+}
+
+/* The 2065's RX side of the loopback, after the RX gain is set */
+static void b43_radio_2065_papd_rx(struct b43_wldev *dev)
+{
+	b43_radio_mask(dev, 0x024, ~0x3000);
+	b43_radio_set(dev, 0x024, 0x10);
+	b43_radio_set(dev, 0x0c2, 0x8000);
+	b43_radio_mask(dev, 0x024, ~0x1);
+	b43_radio_set(dev, 0x0c7, 0x10);
+	b43_radio_set(dev, 0x042, 0xc);
+	b43_radio_set(dev, 0x0c7, 0x8);
+	b43_radio_set(dev, 0x042, 0x3);
+	b43_radio_set(dev, 0x0c8, 0x80);
+	b43_radio_set(dev, 0x042, 0x80);
+	b43_radio_set(dev, 0x0c8, 0x40);
+	b43_radio_set(dev, 0x042, 0x40);
+	b43_radio_set(dev, 0x042, 0xc00);
+	b43_radio_set(dev, 0x0c8, 0x4);
+	b43_radio_set(dev, 0x0c8, 0x10);
+	b43_radio_mask(dev, 0x042, ~0x200);
+	b43_radio_2065_mod(dev, 0x042, 0xc000, 0x4000);
+	b43_radio_set(dev, 0x0c8, 0x20);
+	b43_radio_set(dev, 0x042, 0x1000);
+	b43_radio_set(dev, 0x0c8, 0x8);
+}
+
+/*
+ * One PAPD calibration at @index, as the LCN-PHY's but for wl's gain search
+ * before the final run (@full on the last round only, see
+ * b43_phy_lcn40_papd_run()) and the table's fill below and above the
+ * entries the engine marks valid (0x6b4-0x6b7). Around it wl also holds the
+ * Bluetooth coexistence, which is not done here; and it reads the TX gains,
+ * which it does not set back.
+ */
+static void b43_phy_lcn40_papd_round(struct b43_wldev *dev, u8 index,
+				     bool full)
+{
+	u16 save_phy[ARRAY_SIZE(b43_lcn40_papd_phy_regs)];
+	u16 save_rf[ARRAY_SIZE(b43_lcn40_papd_radio_regs)];
+	u16 save_filter[16], save_911, save_4d7, r4d7, r4eb, r86d, valid[4];
+	struct b43_phy_lcn40 *lcn40 = dev->phy.lcn40;
+	bool bw40 = b43_is_40mhz(dev);
+	struct lcn40_tx_gains gains;
+	u32 v;
+	u64 bits;
+	u8 save_bbmult, k;
+	int i, lo;
+
+	save_bbmult = b43_phy_lcn40_get_bbmult(dev);
+	b43_phy_lcn40_papd_comp(dev, false, &r86d);
+	save_4d7 = b43_phy_read(dev, 0x4d7);
+	r4d7 = b43_phy_read(dev, 0x4d7);
+	b43_phy_set(dev, 0x4d7, 0x8);
+	b43_phy_maskset(dev, 0x4d7, ~0x7000, 0x2000);
+	for (i = 0; i < 16; i++)
+		save_filter[i] = b43_phy_read(dev,
+					      b43_lcn40_tx_filter_regs[1][i]);
+	save_911 = b43_phy_read(dev, 0x911);
+	b43_phy_lcn40_load_tx_filter(dev, b43_lcn40_tx_filter_regs[1],
+				     b43_lcn40tab_tx_filter_papd);
+	for (i = 0; i < ARRAY_SIZE(b43_lcn40_papd_phy_regs); i++)
+		save_phy[i] = b43_phy_read(dev, b43_lcn40_papd_phy_regs[i]);
+	for (i = 0; i < ARRAY_SIZE(b43_lcn40_papd_radio_regs); i++)
+		save_rf[i] = b43_radio_read(dev, b43_lcn40_papd_radio_regs[i]);
+
+	b43_phy_lcn40_papd_ovr(dev, true);
+	b43_phy_set(dev, 0x685, 0x2000);
+	b43_phy_mask(dev, 0x685, ~0x20);
+	r4eb = b43_phy_read(dev, 0x4eb);
+	b43_phy_maskset(dev, 0x4eb, ~0x38, (r4eb & 0x7) << 3);
+	b43_phy_set(dev, 0x49c, 0x1);
+	b43_phy_set(dev, B43_PHY_LCN40_AFE_CTL_OVR_VAL1, 0x4000);
+	b43_phy_set(dev, B43_PHY_LCN40_AFE_CTL_OVR1, 0x400);
+	b43_phy_mask(dev, B43_PHY_LCN_RF_OVR_VAL0, ~0x4);
+	b43_phy_set(dev, B43_PHY_LCN_RF_OVR0, 0x1004);
+	b43_phy_set(dev, B43_PHY_LCN_RF_OVR_VAL0, 0x2);
+	b43_phy_set(dev, B43_PHY_LCN_RF_OVR0, 0x2);
+	b43_phy_set(dev, B43_PHY_LCN_RF_OVR_VAL0, 0x8);
+	b43_phy_set(dev, B43_PHY_LCN_RF_OVR0, 0x28);
+	b43_phy_set(dev, B43_PHY_LCN_RF_OVR_VAL4, 0x800);
+	b43_phy_set(dev, B43_PHY_LCN_RF_OVR4, 0x800);
+	b43_phy_set(dev, B43_PHY_LCN_RF_OVR_VAL4, 0x800);
+	b43_phy_set(dev, B43_PHY_LCN_RF_OVR4, 0x800);
+	b43_phy_mask(dev, 0x49c, ~0x1);
+	b43_phy_set(dev, B43_PHY_LCN40_AFE_CTL_OVR1, 0x1);
+	b43_phy_set(dev, B43_PHY_LCN40_AFE_CTL_OVR_VAL1, 0x1f);
+	b43_lcn40tab_write_0x4e2(dev);
+	b43_lcn40tab_load_sw_ctl(dev);
+	b43_phy_set(dev, B43_PHY_LCN_RF_OVR_VAL0, 0x2000);
+	b43_phy_set(dev, B43_PHY_LCN_RF_OVR0, 0x800);
+	b43_phy_mask(dev, B43_PHY_LCN_RF_OVR_VAL2, ~0x4000);
+	b43_phy_mask(dev, B43_PHY_LCN_RF_OVR2, ~0x800);
+	b43_phy_lcn40_papd_rx_gain(dev, true, 0x8000, 0x404, 0x30);
+	b43_phy_lcn40_papd_ovr(dev, true);
+	b43_phy_set(dev, B43_PHY_LCN_RF_OVR_VAL0, 0x2000);
+	b43_phy_set(dev, B43_PHY_LCN_RF_OVR0, 0x800);
+
+	b43_phy_lcn40_get_tx_gain(dev, &gains);
+	b43_phy_lcn40_set_tx_pwr_by_index(dev, index);
+	b43_phy_set(dev, B43_PHY_LCN_CORE1_TX_CTL, 0x1);
+	b43_phy_mask(dev, 0x6d6, ~0x1);
+	b43_phy_set(dev, B43_PHY_LCN_CALIB_CLK_EN, 0x8f);
+	b43_phy_write(dev, 0x671,
+		8 * b43_lcntab_read(dev, B43_LCNTAB32(0x7, 0x240 + index)));
+	b43_phy_set(dev, B43_PHY_LCN40_RF_OVR5, 0x8);
+	b43_phy_mask(dev, B43_PHY_LCN40_RF_OVR_VAL5, ~0x40);
+	b43_radio_2065_papd_loopback(dev);
+	b43_phy_lcn40_papd_ovr(dev, true);
+	b43_phy_lcn40_papd_rx_gain(dev, false, 0x1000, 0, 0);
+	b43_radio_2065_papd_rx(dev);
+	b43_phy_mask(dev, 0x4de, ~0xf0);
+	b43_phy_set(dev, 0x4de, 0x200);
+	b43_phy_mask(dev, 0x440, ~0x1);
+	b43_phy_set(dev, 0x440, 0x1);
+	b43_phy_mask(dev, 0x440, ~0x1);
+	b43_phy_set(dev, B43_PHY_LCN_CALIB_CLK_EN, 0x8000);
+	if (!bw40) {
+		b43_phy_set(dev, 0x49c, 0x1);
+		udelay(10);
+	}
+
+	k = b43_phy_lcn40_papd_gain_search(dev);
+	b43_phy_lcn40_papd_rx_gain(dev, false, 0, k << 9, 0);
+	/* wl's 1 ms before the final run only, none before the search's */
+	usleep_range(1000, 2000);
+	b43_phy_lcn40_papd_run(dev, false, full);
+
+	for (i = 0; i < 4; i++)
+		valid[i] = b43_phy_read(dev, 0x6b7 - i);
+	b43_cal_report(dev, LCN40_CAL_PAPD_VALID, index, valid[0], valid[1],
+		       valid[2], valid[3]);
+	bits = (u64)valid[0] << 48 | (u64)valid[1] << 32 |
+	       (u64)valid[2] << 16 | valid[3];
+	if (bits) {
+		lo = __ffs64(bits);
+		v = b43_lcntab_read(dev, B43_LCNTAB32(0x18, lo));
+		b43_lcntab_read_log(dev, B43_LCNTAB32(0x18, fls64(bits) - 1),
+				    1);
+		for (i = 0; i < lo; i++)
+			b43_lcntab_write(dev, B43_LCNTAB32(0x18, i), v);
+	}
+	v = b43_lcntab_read(dev, B43_LCNTAB32(0x18, 1));
+	b43_lcntab_write(dev, B43_LCNTAB32(0x18, 0), v);
+	v = b43_lcntab_read(dev, B43_LCNTAB32(0x18, 0x3e));
+	b43_lcntab_write(dev, B43_LCNTAB32(0x18, 0x3f), v);
+	b43_lcntab_read_bulk(dev, B43_LCNTAB32(0x18, 0),
+			     ARRAY_SIZE(lcn40->papd_table), lcn40->papd_table);
+	for (i = 0; i < ARRAY_SIZE(b43_lcn40_papd_cal_regs); i++)
+		lcn40->papd_regs[i] = b43_phy_read(dev,
+						   b43_lcn40_papd_cal_regs[i]);
+	lcn40->papd_done = true;
+	b43_lcntab_read_log(dev, B43_LCNTAB32(0x18, 0x3f), 1);
+
+	b43_phy_mask(dev, B43_PHY_LCN_RF_OVR0, ~0x3);
+	b43_phy_lcn40_papd_ovr(dev, false);
+	for (i = 0; i < ARRAY_SIZE(b43_lcn40_papd_radio_regs); i++)
+		b43_radio_write(dev, b43_lcn40_papd_radio_regs[i], save_rf[i]);
+	for (i = 0; i < ARRAY_SIZE(b43_lcn40_papd_phy_regs); i++)
+		b43_phy_write(dev, b43_lcn40_papd_phy_regs[i], save_phy[i]);
+	b43_lcn40tab_write_0x4e2(dev);
+	b43_lcn40tab_load_sw_ctl(dev);
+	for (i = 0; i < 16; i++)
+		b43_phy_write(dev, b43_lcn40_tx_filter_regs[1][i],
+			      save_filter[i]);
+	b43_phy_write(dev, 0x911, save_911);
+	b43_phy_maskset(dev, 0x4d7, ~0x8, save_4d7 & 0x8);
+	b43_phy_maskset(dev, 0x4d7, ~0x7000, r4d7 & 0x7000);
+	b43_phy_lcn40_papd_comp(dev, true, &r86d);
+	b43_phy_lcn40_set_bbmult(dev, save_bbmult);
+}
+
+/*
+ * The power of the PAPD table's last entry wl aims the index at; at 20 MHz
+ * fitted: the capture's entries and wl's answers to changed ones put it in
+ * (31939, 32309]
+ */
+#define B43_LCN40_PAPD_LAST_PWR		(179 * 179)
+#define B43_LCN40_PAPD_LAST_PWR_40	(243 * 243)
+
+static s32 b43_phy_lcn40_papd_aim(struct b43_wldev *dev)
+{
+	return b43_is_40mhz(dev) ? B43_LCN40_PAPD_LAST_PWR_40 :
+				    B43_LCN40_PAPD_LAST_PWR;
+}
+
+/* A whole calibration at index, the power of its table's last entry */
+static s32 b43_phy_lcn40_papd_try(struct b43_wldev *dev, u8 index, bool full)
+{
+	s32 i, q;
+	u32 last;
+
+	b43_phy_lcn40_papd_round(dev, index, full);
+	last = b43_lcntab_read(dev, B43_LCNTAB32(0x18, 0x3f));
+	i = sign_extend32(last >> 12, 11);
+	q = sign_extend32(last, 11);
+	b43_cal_report(dev, LCN40_CAL_PAPD_LAST, index, i, q,
+		       i * i + q * q >= b43_phy_lcn40_papd_aim(dev));
+	return i * i + q * q;
+}
+
+/* wl's first index of the PAPD's search at 20 MHz on the BCM43142 */
+#define B43_LCN40_PAPD_START_IDX	45
+
+/*
+ * wl's search of the TX index for the PAPD, each step a whole calibration,
+ * the last one the full one: by 3 away from the side of its aim the last
+ * entry's power starts on, up from at or above it, down from below, until
+ * the power crosses it or the index would leave [0, 128), then the nearer
+ * to the aim of the last two; at 20 MHz by 1 the same way from there; then
+ * the control back on. At 40 MHz it starts from half the index the hardware
+ * control was at, as the captures do.
+ */
+static void b43_phy_lcn40_papd_cal(struct b43_wldev *dev)
+{
+	static const u8 steps[] = { 3, 1 };
+	struct b43_phy_lcn40 *lcn40 = dev->phy.lcn40;
+	bool bw40 = b43_is_40mhz(dev);
+	int nsteps = bw40 ? 1 : ARRAY_SIZE(steps);
+	s32 pwr, prev, aim = b43_phy_lcn40_papd_aim(dev);
+	int i, f, step, start, index;
+	bool above;
+	u8 save_idx;
+
+	b43_cal_begin(dev, B43_CAL_PAPD);
+	b43_radio_mask(dev, 0x021, ~0x3);
+	b43_radio_mask(dev, 0x022, ~0x3);
+	save_idx = b43_phy_lcn40_get_current_tx_pwr_idx(dev);
+	b43_phy_set(dev, 0x682, 0x1);
+	b43_phy_maskset(dev, 0x682, ~0x1fe, 0x080);
+
+	start = bw40 ? save_idx / 2 : B43_LCN40_PAPD_START_IDX;
+	index = start;
+	pwr = b43_phy_lcn40_papd_try(dev, index, false);
+	for (i = 0; i < nsteps; i++) {
+		above = pwr >= aim;
+		step = above ? steps[i] : -steps[i];
+		prev = pwr;
+		while ((pwr >= aim) == above &&
+		       index + step >= 0 && index + step < 128) {
+			prev = pwr;
+			index += step;
+			pwr = b43_phy_lcn40_papd_try(dev, index, false);
+		}
+		if ((pwr >= aim) != above && abs(prev - aim) < abs(pwr - aim))
+			index -= step;
+		pwr = b43_phy_lcn40_papd_try(dev, index, i == nsteps - 1);
+	}
+	b43_cal_report(dev, LCN40_CAL_PAPD_IDX, start, index);
+	b43_cal_report_values(dev, LCN40_CAL_PAPD, lcn40->papd_table,
+			      ARRAY_SIZE(lcn40->papd_table));
+	b43_cal_report(dev, LCN40_CAL_PAPD_REGS, lcn40->papd_regs[0],
+		       lcn40->papd_regs[1], lcn40->papd_regs[2],
+		       lcn40->papd_regs[3], lcn40->papd_regs[4],
+		       lcn40->papd_regs[5], lcn40->papd_regs[6]);
+
+	/*
+	 * 0x682's bits 1-8 as read, one lower, two from 194; one lower again
+	 * at 40 MHz, as 986.137 writes 0x7b there and 0x7d at 20 MHz
+	 */
+	f = (b43_phy_read(dev, 0x682) >> 1) & 0xff;
+	f = max(f - 1 - (f >= 194) - b43_is_40mhz(dev), 0);
+	b43_phy_maskset(dev, 0x682, ~0x1fe, f << 1);
+	b43_phy_lcn40_set_tx_pwr_by_index(dev, save_idx);
+	b43_phy_lcn40_load_tssi_pwr(dev);
+	b43_phy_maskset(dev, 0x4a8, ~0xff, 0x10);
+	b43_phy_lcn40_set_tx_pwr_ctrl(dev, B43_LCN_TX_PWR_CTRL_HW);
+	b43_phy_lcn40_deaf_mode(dev, false);
+}
+
+/*
+ * What wl writes back after a channel switch: the TX I/Q-LO calibration's
+ * coefficients, into the TX power table in one pass, the radio's LO, and the
+ * PAPD calibration's table and registers. What it rewrites of 0x645-0x64a
+ * and 0x676 after them, and 0x6d1's bit 2 it clears, are not known.
+ */
+static void b43_phy_lcn40_restore_cal(struct b43_wldev *dev)
+{
+	struct b43_phy_lcn40 *lcn40 = dev->phy.lcn40;
+	u16 a = lcn40->txiqcc[0], b = lcn40->txiqcc[1], save;
+	u32 iq[128];
+	int i;
+
+	BUILD_BUG_ON(ARRAY_SIZE(b43_lcn40_papd_cal_regs) !=
+		     ARRAY_SIZE(lcn40->papd_regs));
+
+	if (!lcn40->tx_iqlo_done)
+		return;
+
+	b43_phy_lcn40_set_tx_iqcc(dev, a, b);
+	b43_phy_lcn40_set_tx_locc(dev, lcn40->txdidq);
+	b43_lcntab_read_bulk(dev, B43_LCNTAB32(0x7, 0x140), ARRAY_SIZE(iq), iq);
+	for (i = 0; i < ARRAY_SIZE(iq); i++)
+		iq[i] = (iq[i] & 0xfff00000) | ((u32)(a & 0x3ff) << 10) |
+			(b & 0x3ff);
+	save = b43_lcn40tab_txpwr_lock(dev);
+	b43_lcntab_write_bulk(dev, B43_LCNTAB32(0x7, 0x140), ARRAY_SIZE(iq), iq);
+	b43_lcn40tab_txpwr_unlock(dev, save);
+	save = b43_lcn40tab_txpwr_lock(dev);
+	b43_lcntab_fill(dev, B43_LCNTAB32(0x7, 0x1c0), ARRAY_SIZE(iq),
+			lcn40->txdidq);
+	b43_lcn40tab_txpwr_unlock(dev, save);
+	for (i = 0; i < ARRAY_SIZE(lcn40->loft); i++)
+		b43_radio_write(dev, 0x05c + i, lcn40->loft[i]);
+
+	if (!lcn40->papd_done)
+		return;
+	b43_lcntab_write_bulk(dev, B43_LCNTAB32(0x18, 0),
+			      ARRAY_SIZE(lcn40->papd_table), lcn40->papd_table);
+	for (i = 0; i < ARRAY_SIZE(b43_lcn40_papd_cal_regs); i++)
+		b43_phy_write(dev, b43_lcn40_papd_cal_regs[i], lcn40->papd_regs[i]);
+	for (i = 0x645; i <= 0x64a; i++)
+		b43_phy_lcn40_rewrite(dev, i);
+	b43_phy_mask(dev, 0x6d1, ~0x4);
+	b43_phy_lcn40_rewrite(dev, 0x676);
+}
+
+/*
+ * wl's calibrations after the init's channel switch: as the LCN-PHY's
+ * periodic calibration, deaf, the PLL's update requested with bits 2-23 of
+ * its control 0 written whatever they were, a temperature sense, then the TX
+ * I/Q-LO calibration
+ */
+static void b43_phy_lcn40_periodic_cal(struct b43_wldev *dev)
+{
+	struct bcmn_drv_cc *cc = &dev->dev->bdev->bus->drv_cc;
+
+	b43_phy_read_log(dev, B43_PHY_LCN_TX_PWR_CTRL_CMD);
+	b43_phy_lcn40_deaf_mode(dev, true);
+	bcmn_chipco_pll_maskset(cc, 0, ~0x00fffffc, 0x000c1ff8);
+	bcmn_cc_set32(cc, BCMN_CC_PMU_CTL, 0x400);
+	b43_phy_lcn40_temp_sense(dev);
+	b43_phy_lcn40_txpwrtbl_iqlo_cal(dev);
+	b43_phy_lcn40_idle_tssi_est(dev);
+	b43_phy_lcn40_papd_cal(dev);
+}
+
 /* The fields of 0x5e0-0x5e8 the RX gains' setup sets, at 20 and at 40 MHz */
 static const struct {
 	u16 reg;
@@ -1381,6 +2304,7 @@ static int b43_phy_lcn40_op_init(struct b43_wldev *dev)
 	err = b43_switch_channel(dev, dev->phy.channel);
 	if (err)
 		return err;
+	b43_phy_lcn40_periodic_cal(dev);
 	b43_phy_lcn40_init_end(dev);
 	dev->phy.lcn40->init_done = true;
 	return 0;
@@ -1615,6 +2539,7 @@ static void b43_phy_lcn40_op_adjust_txpower(struct b43_wldev *dev)
 static void b43_phy_lcn40_op_channel_calibrate(struct b43_wldev *dev,
 					       bool cac_done)
 {
+	b43_phy_lcn40_restore_cal(dev);
 	b43_phy_lcn40_rx_setup(dev);
 	b43_phy_lcn40_op_recalc_txpower(dev, true);
 	b43_phy_lcn40_op_adjust_txpower(dev);
@@ -1633,6 +2558,23 @@ B43_CAL_TABLE(b43_phy_lcn40_cal_entries) = {
 		      B43_CAL_XV(sense, 4, 4)),
 	B43_CAL_ENTRY(LCN40_CAL_IDLE_TSSI, IDLE_TSSI, "idle", COMPUTED, 3,
 		      B43_CAL_S(tssi)),
+	B43_CAL_ENTRY(LCN40_CAL_TXIQLO, TXIQLO, "coef", COMPUTED, 3,
+		      B43_CAL_SV(iqcc, 2), B43_CAL_X(didq, 4),
+		      B43_CAL_XV(loft, 2, 4)),
+	B43_CAL_ENTRY(LCN40_CAL_PAPD_GAIN, PAPD, "gain", SAMPLED, 48,
+		      B43_CAL_U(k), B43_CAL_S(i), B43_CAL_S(q)),
+	B43_CAL_ENTRY(LCN40_CAL_PAPD_VALID, PAPD, "valid", SAMPLED, 24,
+		      B43_CAL_U(index), B43_CAL_XV(valid, 4, 4)),
+	B43_CAL_ENTRY(LCN40_CAL_PAPD_LAST, PAPD, "last", EVALUATED, 24,
+		      B43_CAL_U(index), B43_CAL_S(i), B43_CAL_S(q), B43_CAL_U(good)),
+	B43_CAL_ENTRY(LCN40_CAL_PAPD_IDX, PAPD, "index", COMPUTED, 3,
+		      B43_CAL_U(start), B43_CAL_U(index)),
+	B43_CAL_ENTRY(LCN40_CAL_PAPD, PAPD, "table", COMPUTED, 1,
+		      B43_CAL_XV(entry, 8, B43_LCN40_PAPD_ENTRIES)),
+	B43_CAL_ENTRY(LCN40_CAL_PAPD_REGS, PAPD, "regs", COMPUTED, 1,
+		      B43_CAL_X(r671, 4), B43_CAL_X(r673, 4), B43_CAL_X(r674, 4),
+		      B43_CAL_X(r675, 4), B43_CAL_X(r679, 4), B43_CAL_X(r676, 4),
+		      B43_CAL_X(r6da, 4)),
 	B43_CAL_ENTRY(LCN40_CAL_TXPWR, TXPWR, "target", COMPUTED, 3,
 		      B43_CAL_U(target),
 		      B43_CAL_SV(offset, B43_LCN_TX_PWR_RATES)),
