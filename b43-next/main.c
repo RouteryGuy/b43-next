@@ -6786,14 +6786,14 @@ static int b43_wireless_core_init(struct b43_wldev *dev)
 			B43_LONG_FALLBACK_LIMIT);
 
 	/*
-	 * The initvals leave IFSCTL at 0x0f0b and the four entries of the
-	 * table behind it at 2. Both stock drivers captured at the bus, 7.14
-	 * on the agcombo and 6.30 on the MacBookAir6,1, clear bit 3 and set
-	 * entry 0, the one IFSCTL then selects, to 1.
+	 * The initvals leave the four AIFSN entries at 2; brcmsmac's coreinit
+	 * selects entry 0 and sets it to 1, as wl does on every core captured
+	 * from rev 24 (BCM4313) on. IFSCTL's bit 3, which the initvals set,
+	 * reads back clear on all of them.
 	 */
-	if (phy->type == B43_PHYTYPE_AC) {
-		b43_maskset16(dev, B43_MMIO_IFSCTL, ~B43_MMIO_IFSCTL_BIT3, 0);
-		b43_write16(dev, B43_MMIO_IFSTBL, 1);
+	if (dev->dev->core_rev >= 24) {
+		b43_maskset16(dev, B43_MMIO_IFSCTL, 0x0fff, 0);
+		b43_write16(dev, B43_MMIO_IFSAIFSN, 1);
 	}
 
 	/*
