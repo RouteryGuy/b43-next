@@ -11,6 +11,16 @@
 #define B43_PHY_LCN_TABLE_DATALO		B43_PHY_OFDM(0x056) /* Table data low */
 #define B43_PHY_LCN_TABLE_DATAHI		B43_PHY_OFDM(0x057) /* Table data high */
 
+/* The overrides by Broadcom's names, as brcmsmac's LCN-PHY keeps them */
+#define B43_PHY_LCN_AFE_CTL_OVR			0x43b
+#define B43_PHY_LCN_AFE_CTL_OVR_VAL		0x43c
+#define B43_PHY_LCN_RF_OVR0			0x44c
+#define B43_PHY_LCN_RF_OVR_VAL0			0x44d
+#define B43_PHY_LCN_RF_OVR2			0x4b0
+#define B43_PHY_LCN_RF_OVR_VAL2			0x4b1
+#define B43_PHY_LCN_RF_OVR3			0x4f9
+#define B43_PHY_LCN_RF_OVR_VAL3			0x4fa
+
 /* The TX power control's mode, in 0x4a4 */
 #define B43_LCN_TX_PWR_CTRL_MASK		0xe000
 #define B43_LCN_TX_PWR_CTRL_OFF			0x0000
