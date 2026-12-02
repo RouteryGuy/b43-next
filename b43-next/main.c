@@ -3314,13 +3314,14 @@ static void b43_adjust_opmode(struct b43_wldev *dev)
 	if (wl->filter_flags & FIF_OTHER_BSS)
 		ctl |= B43_MACCTL_PROMISC;
 	/*
-	 * The AC and HT cores' stock driver runs an AP with beacon
+	 * The AC, HT and LCN40 cores' stock driver runs an AP with beacon
 	 * promiscuity on (MACCONTROL 0x0416040x at the bus on every board
-	 * captured, the R6400 v1 too); it sets it wherever an AP is active on
-	 * an HT-capable band.
+	 * captured, the R6400 v1 and the HP 2230 too); it sets it wherever an
+	 * AP is active on an HT-capable band.
 	 */
 	if ((ctl & B43_MACCTL_AP) && (dev->phy.type == B43_PHYTYPE_AC ||
-				      dev->phy.type == B43_PHYTYPE_HT))
+				      dev->phy.type == B43_PHYTYPE_HT ||
+				      dev->phy.type == B43_PHYTYPE_LCN40))
 		ctl |= B43_MACCTL_BEACPROMISC;
 
 	/* Workaround: On old hardware the HW-MAC-address-filter
@@ -5250,26 +5251,34 @@ static void b43_set_beacon_listen_interval(struct b43_wldev *dev, u16 interval)
 	b43_shm_write16(dev, B43_SHM_SHARED, B43_SHM_SH_BCN_LI, interval);
 }
 
-/* Expects wl->mutex locked. Change the N-PHY bandwidth with a PHY reset and
- * initialise the PHY again.
+/* Expects wl->mutex locked. Change the N-PHY or LCN40-PHY bandwidth with a
+ * PHY reset and initialise the PHY again.
  */
 static int b43_switch_bandwidth(struct b43_wldev *dev)
 {
 #ifdef CONFIG_B43_NEXT_BCMA
 	u32 bits = b43_is_40mhz(dev) ? B43_BCMA_IOCTL_PHY_BW_40MHZ :
 				       B43_BCMA_IOCTL_PHY_BW_20MHZ;
+	int err;
 
 	if (dev->dev->bus_type != B43_BUS_BCMA ||
-	    dev->phy.type != B43_PHYTYPE_N)
+	    (dev->phy.type != B43_PHYTYPE_N &&
+	     dev->phy.type != B43_PHYTYPE_LCN40))
 		return 0;
 	if ((dev->phy.bw_clkbits ?: B43_BCMA_IOCTL_PHY_BW_20MHZ) == bits)
 		return 0;
 
 	b43_edcrs_set(dev);
 	b43dbg(dev->wl, "Switching to %u MHz\n", b43_is_40mhz(dev) ? 40 : 20);
-	b43_phy_bw_clk_set(dev, bits);
-	b43_bcma_phy_reset(dev);
-	return b43_phy_init(dev);
+	/* The LCN40-PHY's init resets the PHY with the width, as wl's up */
+	if (dev->phy.type == B43_PHYTYPE_N) {
+		b43_phy_bw_clk_set(dev, bits);
+		b43_bcma_phy_reset(dev);
+	}
+	err = b43_phy_init(dev);
+	if (!err && b43_phy_init_tunes(dev))
+		dev->tuned_chandef = *dev->phy.chandef;
+	return err;
 #else
 	return 0;
 #endif
@@ -7916,13 +7925,18 @@ static int b43_setup_bands(struct b43_wldev *dev,
 		 * runs 20 and 40 MHz as wl 7.14's beacons on the R6400
 		 * announce it: the short guard interval at both widths, CCK
 		 * in a 40 MHz BSS (HT capabilities 0x187f at 40 MHz, 0x083d
-		 * at 20).
+		 * at 20). The LCN40-PHY as wl 7.14's on the HP 2230 at 40 MHz:
+		 * 0x1062, A-MPDU spacing 8 us.
 		 */
 		ht->cap = IEEE80211_HT_CAP_SM_PS | IEEE80211_HT_CAP_SGI_20;
 		if (dev->phy.type == B43_PHYTYPE_HT)
 			ht->cap |= IEEE80211_HT_CAP_LDPC_CODING |
 				   IEEE80211_HT_CAP_GRN_FLD |
 				   IEEE80211_HT_CAP_SUP_WIDTH_20_40 |
+				   IEEE80211_HT_CAP_SGI_40 |
+				   IEEE80211_HT_CAP_DSSSCCK40;
+		if (dev->phy.type == B43_PHYTYPE_LCN40)
+			ht->cap |= IEEE80211_HT_CAP_SUP_WIDTH_20_40 |
 				   IEEE80211_HT_CAP_SGI_40 |
 				   IEEE80211_HT_CAP_DSSSCCK40;
 		if (dev->phy.nphy_ht)
@@ -7932,7 +7946,9 @@ static int b43_setup_bands(struct b43_wldev *dev,
 				   IEEE80211_HT_CAP_DSSSCCK40 |
 				   1 << IEEE80211_HT_CAP_RX_STBC_SHIFT;
 		ht->ampdu_factor = IEEE80211_HT_MAX_AMPDU_64K;
-		ht->ampdu_density = IEEE80211_HT_MPDU_DENSITY_4;
+		ht->ampdu_density = dev->phy.type == B43_PHYTYPE_LCN40 ?
+				    IEEE80211_HT_MPDU_DENSITY_8 :
+				    IEEE80211_HT_MPDU_DENSITY_4;
 		ht->mcs.rx_mask[0] = 0xff;
 		if (have_2ghz_phy) {
 			struct ieee80211_supported_band *band =

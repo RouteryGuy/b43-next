@@ -1282,11 +1282,12 @@ static inline struct b43_wldev *dev_to_b43_wldev(struct device *dev)
 	return ssbn_get_drvdata(ssbn_dev);
 }
 
-/* A pre-AC core b43 runs with HT: an N-PHY one of b43_nphy_ht_cores[], or
- * an HT-PHY. */
+/* A pre-AC core b43 runs with HT: an N-PHY one of b43_nphy_ht_cores[], an
+ * HT-PHY or an LCN40-PHY. */
 static inline bool b43_ht_core(struct b43_wldev *dev)
 {
-	return dev->phy.nphy_ht || dev->phy.type == B43_PHYTYPE_HT;
+	return dev->phy.nphy_ht || dev->phy.type == B43_PHYTYPE_HT ||
+	       dev->phy.type == B43_PHYTYPE_LCN40;
 }
 
 /* HT on a pre-AC core, as b43_setup_bands() declared it to mac80211. */
