@@ -1990,12 +1990,13 @@ void b43_rx(struct b43_wldev *dev, struct sk_buff *skb, const void *_rxhdr)
 
 	/* The channel field of the older microcode is (cookie << 3) | phytype,
 	 * phytype the low three bits of the PHY type it reads from PHY
-	 * register 0 (832.110, 928.10006): the LCN-PHY's 8 comes as A. What
-	 * the AC microcode puts there is not known. On both the PHY type comes
-	 * from the device and the band from the channel the radio is tuned
-	 * to. */
+	 * register 0 (832.110, 832.127, 928.10006): the LCN-PHY's 8 comes as
+	 * A, the LCN40-PHY's 0x0a as G. What the AC microcode puts there is
+	 * not known. On these the PHY type comes from the device and the band
+	 * from the channel the radio is tuned to. */
 	if (dev->phy.type == B43_PHYTYPE_AC ||
-	    dev->phy.type == B43_PHYTYPE_LCN) {
+	    dev->phy.type == B43_PHYTYPE_LCN ||
+	    dev->phy.type == B43_PHYTYPE_LCN40) {
 		phytype = dev->phy.type;
 		rx_5ghz = b43_current_band(dev->wl) == NL80211_BAND_5GHZ;
 	} else {
@@ -2147,7 +2148,8 @@ void b43_rx(struct b43_wldev *dev, struct sk_buff *skb, const void *_rxhdr)
 			status.chain_signal[1] = rxhdr->power1;
 		}
 		break;
-	case B43_PHYTYPE_LCN: {
+	case B43_PHYTYPE_LCN:
+	case B43_PHYTYPE_LCN40: {
 		u8 gidx = le16_to_cpu(rxhdr->phy_status2) >> 10;
 		int rssi = (s8)rxhdr->jssi;
 
@@ -2250,6 +2252,7 @@ void b43_rx(struct b43_wldev *dev, struct sk_buff *skb, const void *_rxhdr)
 		break;
 	case B43_PHYTYPE_AC:
 	case B43_PHYTYPE_LCN:
+	case B43_PHYTYPE_LCN40:
 		status.band = b43_current_band(dev->wl);
 		status.freq = dev->wl->hw->conf.chandef.chan->center_freq;
 		break;
