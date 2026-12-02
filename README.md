@@ -7,7 +7,8 @@ symbol with them, the way Broadcom's `wl` carries its own backplane code.
 
 It starts from Linux 6.18's b43, bcma and ssb, and carries the AC-PHY port
 for the BCM4352 and BCM4360 (radio 2069) developed in b43-ac-wip: see
-[`docs/ac-phy.md`](docs/ac-phy.md).
+[`docs/ac-phy.md`](docs/ac-phy.md). It adds the LCN40-PHY of the BCM43142
+(radio 2065), which upstream does not have: see below.
 
 ## Building
 
@@ -90,6 +91,27 @@ Upstream fixes come through `scripts/rename-upstream.sh`, which translates a
 patch against `drivers/bcma`, `drivers/ssb`, `drivers/net/wireless/broadcom/b43`
 and their headers into this tree's names and paths.
 
+## The LCN40-PHY
+
+The BCM43142's (core rev 33, LCN40-PHY rev 3, radio 2065), on 2.4 GHz, from
+wl's bus traffic on the HP 2230 and from b43-tools' virtual chip. Its init,
+channel switch, watchdog and down follow wl's on that board op for op, and
+its calibrations work (RC, temperature and TSSI senses, TX I/Q-LO, PAPD):
+see [`test/phy_lcn40/README.md`](test/phy_lcn40/README.md) and the HP 2230's
+part of [`test/integration/README.md`](test/integration/README.md).
+
+| | 20 MHz | 40 MHz |
+|---|---|---|
+| RX | works | to be tested |
+| TX | to be tested | to be tested |
+
+- TX A-MPDUs are not built yet: b43 refuses the TX block ack sessions. RX
+  ones are accepted, mac80211 reorders.
+- The board's values: a SPROM of rev 9 or 10; the TX power limits are
+  Linux's regulatory, not wl's locale; a warning on the SROM values b43
+  does not follow (`test/phy_lcn40/README.md`).
+- No Bluetooth coexistence, as on the AC cores.
+
 ## Elsewhere
 
 - **b43-next-trace-tools**: the capture tools for the stock driver and the
@@ -107,7 +129,8 @@ and their headers into this tree's names and paths.
   two buses that binds to the kernel's core device and leaves ChipCommon,
   PMU and GPIO to the kernel, as OpenWrt's `wl_glue` does for `wl`.
 - The LCN-PHY's init as wl's: it is built, and far from it
-  (`test/phy_lcn/README.md`). LCN40, which upstream does not have.
+  (`test/phy_lcn/README.md`).
+- The LCN40-PHY's TX A-MPDUs.
 - The cores of `b43legacy` (revisions 2 and 4), and the ssb PCMCIA host.
 
 ## License
