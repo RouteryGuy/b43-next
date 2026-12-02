@@ -51,6 +51,9 @@
 /* The offsets from the target of the 4 CCK, 8 OFDM and 8 MCS rates */
 #define B43_LCN_TX_PWR_CTRL_RATE_OFFSET		0x340
 #define B43_LCN_TX_PWR_RATES			20
+/* The offsets of the frames by the TX power index their MAC selects */
+#define B43_LCN_TX_PWR_CTRL_MAC_OFFSET		0x080
+#define B43_LCN_TX_PWR_MACS			64
 
 /* wlc_lcnphy_tssi2dbm: the power of a TSSI, from the PA's SROM parameters */
 static inline s32 b43_lcn_tssi2dbm(s32 tssi, s32 a1, s32 b0, s32 b1)

@@ -158,25 +158,26 @@ static void b43_phy_lcn40_clear_tx_power_offsets(struct b43_wldev *dev)
 	b43_lcn40tab_txpwr_unlock(dev, save);
 
 	save = b43_lcn40tab_txpwr_lock(dev);
-	b43_lcntab_fill(dev, B43_LCNTAB32(0x7, 0x80), 64, 0);
+	b43_lcntab_fill(dev, B43_LCNTAB32(0x7, B43_LCN_TX_PWR_CTRL_MAC_OFFSET),
+			B43_LCN_TX_PWR_MACS, 0);
 	b43_lcn40tab_txpwr_unlock(dev, save);
 }
 
 /*
- * The rates' offsets, then the 64 values wl writes with them at 0x80 on every
- * channel of the capture, 0 then -12, whose use is not known; then the target
+ * The rates' offsets, then the MACs' ones, which wl sets on the BCM43142: 0
+ * for the first, -12 for the others; then the target
  */
 static void b43_phy_lcn40_write_tx_pwr_target(struct b43_wldev *dev)
 {
 	struct b43_phy_lcn40 *lcn40 = dev->phy.lcn40;
-	u32 offsets[B43_LCN_TX_PWR_RATES], idx[64];
+	u32 offsets[B43_LCN_TX_PWR_RATES], mac[B43_LCN_TX_PWR_MACS];
 	u16 save;
 	int i;
 
 	for (i = 0; i < B43_LCN_TX_PWR_RATES; i++)
 		offsets[i] = (s32)lcn40->tx_pwr_offset[i];
-	for (i = 0; i < ARRAY_SIZE(idx); i++)
-		idx[i] = i ? (u32)-12 : 0;
+	for (i = 0; i < ARRAY_SIZE(mac); i++)
+		mac[i] = i ? (u32)-12 : 0;
 
 	save = b43_lcn40tab_txpwr_lock(dev);
 	b43_lcntab_write_bulk(dev, B43_LCNTAB32(0x7,
@@ -184,7 +185,9 @@ static void b43_phy_lcn40_write_tx_pwr_target(struct b43_wldev *dev)
 			      B43_LCN_TX_PWR_RATES, offsets);
 	b43_lcn40tab_txpwr_unlock(dev, save);
 	save = b43_lcn40tab_txpwr_lock(dev);
-	b43_lcntab_write_bulk(dev, B43_LCNTAB32(0x7, 0x80), ARRAY_SIZE(idx), idx);
+	b43_lcntab_write_bulk(dev, B43_LCNTAB32(0x7,
+					B43_LCN_TX_PWR_CTRL_MAC_OFFSET),
+			      ARRAY_SIZE(mac), mac);
 	b43_lcn40tab_txpwr_unlock(dev, save);
 	b43_phy_maskset(dev, B43_PHY_LCN_TX_PWR_CTRL_TARGET, ~0xff,
 			lcn40->tx_pwr_target);

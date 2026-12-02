@@ -55,7 +55,7 @@ and the PAPD calibration's search of the TX index, twelve calibrations with
 their RX gain search, back to the hardware control (#9692-#36238), and the
 init's end: the RX gains, a tune pulse, a sense (#36252-#36520), and the TX
 power check of mac80211's first config: the control off, the rates' offsets
-at 0x340 and the 64 values at 0x80 (0, then -12), the target 0x24 in 0x4a7,
+at 0x340 and the MACs' at 0x80 (0, then -12), the target 0x24 in 0x4a7,
 the control back on with them (#37910-#38507).
 
 The rates' offsets are the LCN-PHY's, from the SROM's rev 9 rates, at wl's
