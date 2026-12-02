@@ -388,7 +388,7 @@ static bool other_core_read(struct bcmn_device *core, u16 off, int width,
 	if (core->id.id == BCMN_CORE_CHIPCOMMON && off >= BCMN_CC_SPROM) {
 		u16 word = (off - BCMN_CC_SPROM) / 2;
 
-		*val = b43_trace_read("SROM.RD", word, 16);
+		*val = b43_trace_read_srom(word);
 		b43_trace_srom(word, *val);
 		return true;
 	}
@@ -415,6 +415,9 @@ static void note_write(struct bcmn_device *core, u16 off, u32 val, int width)
 	switch (off) {
 	case B43_MMIO_PHY_CONTROL:
 		phy_addr = (u16)val;
+		/* The LCN40-PHY's write: the address and the data in one access */
+		if (width == 32)
+			b43_trace_op("PHY.WR", phy_addr, val >> 16, 0, -1);
 		return;			/* half an op: the line goes out with the data */
 	case B43_MMIO_PHY_DATA:
 		b43_trace_op("PHY.WR", phy_addr, val, 0, -1);
@@ -506,15 +509,16 @@ void b43_test_chip_identity(unsigned int core_rev, u16 phy_ver, u16 radio,
 
 /*
  * The radio's identity at RADIO24_CONTROL 0-2, as b43_radio_versioning()
- * reads it: for corerev 40 on the revision at 0 and the id at 1, below it
- * the revision at 0 and the id's two bytes at 1 and 2. Below corerev 40 the
- * three are radio registers too, so only their first read is the identity.
+ * reads it: for corerev 40 on and the LCN40-PHY the revision at 0 and the id
+ * at 1, otherwise the revision at 0 and the id's two bytes at 1 and 2. Below
+ * corerev 40 the three are radio registers too, so only their first read is
+ * the identity.
  */
 static bool radio_identity(u16 addr, u16 *v)
 {
 	static bool taken[3];
 
-	if (id_core_rev >= 40) {
+	if (id_core_rev >= 40 || id_phy_ver >> 8 == B43_PHYTYPE_LCN40) {
 		if (addr > 1)
 			return false;
 		*v = addr ? id_radio : id_radio_rev;

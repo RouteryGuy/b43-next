@@ -572,6 +572,54 @@ int b43_trace_has(const char *cls, u16 addr)
 	return okey(cls, addr, 0) != NULL;
 }
 
+/*
+ * B43_SROM=WORD:FILE, the board's SROM dump (lines of "OFFSET: words"), its
+ * first word at WORD of the window: wl may read less of an OTP than bcma
+ * does, and the words it leaves out carry the revision and the CRC.
+ */
+#define SROM_MAX	1024
+static u16 srom_img[SROM_MAX];
+static int srom_base, srom_words = -1;
+
+static void srom_load(void)
+{
+	const char *spec = getenv("B43_SROM");
+	char line[256], *p, *end;
+	FILE *f;
+
+	srom_words = 0;
+	if (!spec || !*spec)
+		return;
+	srom_base = strtol(spec, &end, 0);
+	if (*end != ':' || !(f = fopen(end + 1, "r"))) {
+		fprintf(stderr, "b43-integration: B43_SROM=WORD:FILE\n");
+		return;
+	}
+	while (fgets(line, sizeof(line), f)) {
+		p = strchr(line, ':');
+		if (!p)
+			continue;
+		for (p++; srom_words < SROM_MAX; p = end) {
+			unsigned long w = strtoul(p, &end, 16);
+
+			if (end == p)
+				break;
+			srom_img[srom_words++] = w;
+		}
+	}
+	fclose(f);
+}
+
+u16 b43_trace_read_srom(u16 word)
+{
+	if (srom_words < 0)
+		srom_load();
+	if (!b43_trace_has("SROM.RD", word) && word >= srom_base &&
+	    word < srom_base + srom_words)
+		return srom_img[word - srom_base];
+	return oracle_lookup("SROM.RD", word, 16);
+}
+
 u32 b43_trace_read_shm(u32 routing, u16 addr, int width)
 {
 	char cls[32];
