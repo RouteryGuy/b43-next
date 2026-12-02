@@ -3580,6 +3580,28 @@ static void b43_chip_exit(struct b43_wldev *dev)
 	/* firmware is released later */
 }
 
+/*
+ * Energy-detect carrier sense in IFSCTL1 and in the copy that the firmware
+ * restores it from, with its 20 MHz lower and 40 MHz bits set at 40 MHz and
+ * cleared at 20, as wl on the BCM43217 at its up: at the core init and at
+ * the width changes, which b43 makes without one.
+ */
+static void b43_edcrs_set(struct b43_wldev *dev)
+{
+	u16 width = B43_MMIO_IFSCTL1_EDCRS_20L | B43_MMIO_IFSCTL1_EDCRS_40;
+	u16 set = B43_MMIO_IFSCTL1_EDCRS;
+	u16 ifsctl1;
+
+	if (!dev->fw.layout.edcrs)
+		return;
+	if (b43_is_40mhz(dev))
+		set |= width;
+	ifsctl1 = b43_shm_read16(dev, B43_SHM_SHARED, B43_SHM_SH_IFSCTL1);
+	b43_shm_write16(dev, B43_SHM_SHARED, B43_SHM_SH_IFSCTL1,
+			(ifsctl1 & ~width) | set);
+	b43_maskset16(dev, B43_MMIO_IFSCTL1, ~width, set);
+}
+
 /* Initialize the chip
  * https://bcm-specs.sipsolutions.net/ChipInit
  */
@@ -3605,18 +3627,7 @@ static void b43_chip_init_mac(struct b43_wldev *dev)
 		b43_shm_write16(dev, B43_SHM_SHARED,
 				B43_SHM_SH_WATCHDOG_8TU, 10);
 	}
-	/* Enable energy-detect carrier sense in IFSCTL1 and in the copy that
-	 * the firmware restores it from.
-	 */
-	if (dev->fw.layout.edcrs) {
-		u16 ifsctl1 = b43_shm_read16(dev, B43_SHM_SHARED,
-					     B43_SHM_SH_IFSCTL1);
-
-		b43_shm_write16(dev, B43_SHM_SHARED, B43_SHM_SH_IFSCTL1,
-				ifsctl1 | B43_MMIO_IFSCTL1_EDCRS);
-		b43_maskset16(dev, B43_MMIO_IFSCTL1, ~0,
-			      B43_MMIO_IFSCTL1_EDCRS);
-	}
+	b43_edcrs_set(dev);
 
 	/* Initially set the wireless operation mode. */
 	b43_adjust_opmode(dev);
@@ -5193,6 +5204,7 @@ static int b43_switch_bandwidth(struct b43_wldev *dev)
 	if ((dev->phy.bw_clkbits ?: B43_BCMA_IOCTL_PHY_BW_20MHZ) == bits)
 		return 0;
 
+	b43_edcrs_set(dev);
 	b43dbg(dev->wl, "Switching to %u MHz\n", b43_is_40mhz(dev) ? 40 : 20);
 	b43_phy_bw_clk_set(dev, bits);
 	b43_bcma_phy_reset(dev);
