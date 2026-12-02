@@ -1839,7 +1839,7 @@ static void b43_phy_lcn40_papd_cal(struct b43_wldev *dev)
 	int nsteps = b43_is_40mhz(dev) ? 1 : ARRAY_SIZE(steps);
 	s32 pwr, prev, aim = b43_phy_lcn40_papd_aim(dev);
 	u8 save_idx, index;
-	int i;
+	int i, f;
 
 	b43_cal_begin(dev, B43_CAL_PAPD);
 	b43_radio_mask(dev, 0x021, ~0x3);
@@ -1870,9 +1870,13 @@ static void b43_phy_lcn40_papd_cal(struct b43_wldev *dev)
 		       lcn40->papd_regs[3], lcn40->papd_regs[4],
 		       lcn40->papd_regs[5], lcn40->papd_regs[6]);
 
-	b43_phy_read_log(dev, 0x682);
-	/* One lower at 40 MHz, as wl's 0x7d and 0x7b of the same build */
-	b43_phy_maskset(dev, 0x682, ~0xfe, b43_is_40mhz(dev) ? 0x7c : 0x7e);
+	/*
+	 * 0x682's bits 1-8 as read, one lower, two from 194; one lower again
+	 * at 40 MHz, as 986.137 writes 0x7b there and 0x7d at 20 MHz
+	 */
+	f = (b43_phy_read(dev, 0x682) >> 1) & 0xff;
+	f = max(f - 1 - (f >= 194) - b43_is_40mhz(dev), 0);
+	b43_phy_maskset(dev, 0x682, ~0x1fe, f << 1);
 	b43_phy_lcn40_set_tx_pwr_by_index(dev, save_idx);
 	b43_phy_lcn40_load_tssi_pwr(dev);
 	b43_phy_maskset(dev, 0x4a8, ~0xff, 0x10);
