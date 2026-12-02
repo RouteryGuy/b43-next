@@ -1169,8 +1169,9 @@ static const u16 b43_lcn40_iqlo_loopback_regs[] = {
 };
 
 /*
- * The LCN-PHY's loopback, on the 2065 and the RF overrides 0x576 and 0x577;
- * wl reads 0x4fb in it, @save_4fb, for the gain it restores after
+ * The LCN-PHY's loopback, on the 2065 and the RF overrides 0x576 and 0x577,
+ * the radio's fields as wl's 2 GHz one without txalpfbyp; wl reads 0x4fb in
+ * it, @save_4fb, for the gain it restores after
  */
 static u16 b43_phy_lcn40_tx_iqlo_loopback(struct b43_wldev *dev, u16 *save,
 					  u16 *save_4fb)
@@ -1202,19 +1203,19 @@ static u16 b43_phy_lcn40_tx_iqlo_loopback(struct b43_wldev *dev, u16 *save,
 	b43_radio_set(dev, 0x024, 0x1);
 	b43_radio_mask(dev, 0x072, ~0x1);
 	b43_radio_set(dev, 0x0c9, 0x400);
-	b43_radio_mask(dev, 0x018, ~0x20);
+	b43_radio_mask(dev, 0x018, ~0x70);
 	b43_radio_set(dev, 0x0cd, 0x8000);
-	b43_radio_2065_mod(dev, 0x042, 0xec00, 0x6c00);
-	b43_radio_set(dev, 0x0c8, 0x2c);
-	b43_radio_set(dev, 0x01c, 0x84);
-	b43_radio_2065_mod(dev, 0x01f, 0x6, 0x4);
+	b43_radio_2065_mod(dev, 0x042, 0xfec0, 0x6cc0);
+	b43_radio_set(dev, 0x0c8, 0xfc);
+	b43_radio_2065_mod(dev, 0x01c, 0xf4, 0x84);
+	b43_radio_2065_mod(dev, 0x01f, 0x7, 0x5);
 	b43_radio_set(dev, 0x0ce, 0x8000);
 	b43_radio_set(dev, 0x0cd, 0x1);
 	b43_radio_set(dev, 0x0c2, 0x6000);
-	b43_radio_2065_mod(dev, 0x025, 0x123, 0x23);
+	b43_radio_2065_mod(dev, 0x025, 0x3ff, 0xa3);
 	b43_radio_2065_mod(dev, 0x024, 0x700, 0x200);
 	b43_radio_set(dev, 0x0c8, 0x100);
-	b43_radio_set(dev, 0x047, 0x500);
+	b43_radio_2065_mod(dev, 0x047, 0xf00, 0x500);
 	b43_radio_2065_mod(dev, 0x01e, 0x3fff, 0x1558);
 
 	return b43_phy_read(dev, 0x4d7);
