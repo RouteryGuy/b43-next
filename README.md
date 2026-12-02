@@ -15,6 +15,7 @@ for the BCM4352 and BCM4360 (radio 2069) developed in b43-ac-wip: see
 make                       # against the running kernel
 make KVER=6.18.0-1         # or another installed one
 make KSRC=/path/to/build   # or a tree prepared with modules_prepare
+make BUILD=/tmp/b43        # objects there rather than in build/; BUILD= in place
 ```
 
 The kernel must be 6.18 or later and have PCI, mac80211 and the CORDIC
