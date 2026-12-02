@@ -307,7 +307,7 @@ unsigned int b43_ampdu_tx_spacing(struct b43_wldev *dev,
 struct b43_txstatus {
 	u16 cookie;		/* The cookie from the txhdr */
 	u16 seq;		/* Sequence number */
-	u8 phy_stat;		/* PHY TX status */
+	u16 phy_stat;		/* pre-AC: the PHY's TX error register, 0 if none */
 	u8 frame_count;		/* Frame transmit count */
 	u8 rts_count;		/* RTS transmit count */
 	u8 supp_reason;		/* Suppression reason */

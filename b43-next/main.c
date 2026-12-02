@@ -2046,7 +2046,7 @@ static void b43_decode_txstatus(u32 v0, u32 v1, struct b43_txstatus *stat)
 
 	stat->cookie = (v0 >> 16);
 	stat->seq = (v1 & 0x0000FFFF);
-	stat->phy_stat = ((v1 & 0x00FF0000) >> 16);
+	stat->phy_stat = v1 >> 16;
 	tmp = (v0 & 0x0000FFFF);
 	stat->frame_count = ((tmp & 0xF000) >> 12);
 	stat->rts_count = ((tmp & 0x0F00) >> 8);

@@ -371,7 +371,7 @@ static ssize_t txstat_read_file(struct b43_wldev *dev,
 		stat = &(log->log[i]);
 		if (stat->cookie) {
 			fappend("%03d | "
-				"0x%04X | 0x%04X | 0x%02X | "
+				"0x%04X | 0x%04X | 0x%04X | "
 				"0x%X | 0x%X | "
 				"%u | %u | "
 				"%u | %u | %u\n",
