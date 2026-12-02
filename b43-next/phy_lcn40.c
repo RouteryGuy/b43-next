@@ -1542,23 +1542,20 @@ static bool b43_phy_lcn40_papd_run(struct b43_wldev *dev, bool measure,
 	return false;
 }
 
-/*
- * The window of the response's power the gain search keeps, fitted: wl's
- * answers to the capture's and to other responses put its ends in
- * (360.8, 364.8] and [508.1, 514.8)
- */
-#define B43_LCN40_PAPD_PWR_MIN		(363 * 363)
-#define B43_LCN40_PAPD_PWR_MAX		(511 * 511)
+/* The window of the response's power the gain search keeps, end excluded */
+#define B43_LCN40_PAPD_PWR_MIN		0x20000
+#define B43_LCN40_PAPD_PWR_END		0x40000
+#define B43_LCN40_PAPD_GAIN_MAX		9
 
 /*
  * wl's search of the RX gain on the power of the engine's response (0x6ba,
- * 0x6bb): k from 5 toward the window by steps of 3, 2 and 1, one long run
- * each, the run after the last step measured but not used
+ * 0x6bb): k from 5 toward the window by steps of 3, 2 and 1 within
+ * [0, B43_LCN40_PAPD_GAIN_MAX], one long run each, the run after the last
+ * step measured but not used
  */
 static u8 b43_phy_lcn40_papd_gain_search(struct b43_wldev *dev)
 {
-	int step;
-	u8 k = 5;
+	int step, k = 5;
 	s32 i, q, pwr;
 
 	for (step = 3; step >= 0; step--) {
@@ -1571,10 +1568,11 @@ static u8 b43_phy_lcn40_papd_gain_search(struct b43_wldev *dev)
 		pwr = i * i + q * q;
 		if (pwr < B43_LCN40_PAPD_PWR_MIN)
 			k -= step;
-		else if (pwr > B43_LCN40_PAPD_PWR_MAX)
+		else if (pwr >= B43_LCN40_PAPD_PWR_END)
 			k += step;
 		else
 			break;
+		k = clamp(k, 0, B43_LCN40_PAPD_GAIN_MAX);
 	}
 	return k;
 }
@@ -1810,18 +1808,17 @@ static void b43_phy_lcn40_papd_round(struct b43_wldev *dev, u8 index,
 }
 
 /*
- * The power of the PAPD table's last entry wl aims the index at, fitted: the
- * capture's entries and wl's answers to changed ones put it in (31939, 32309]
+ * The power of the PAPD table's last entry wl aims the index at; at 20 MHz
+ * fitted: the capture's entries and wl's answers to changed ones put it in
+ * (31939, 32309]
  */
 #define B43_LCN40_PAPD_LAST_PWR		(179 * 179)
+#define B43_LCN40_PAPD_LAST_PWR_40	(243 * 243)
 
-/*
- * At 40 MHz, twice that: the powers of the two 40 MHz captures put it in
- * (57187, 68660]
- */
 static s32 b43_phy_lcn40_papd_aim(struct b43_wldev *dev)
 {
-	return B43_LCN40_PAPD_LAST_PWR * (b43_is_40mhz(dev) ? 2 : 1);
+	return b43_is_40mhz(dev) ? B43_LCN40_PAPD_LAST_PWR_40 :
+				    B43_LCN40_PAPD_LAST_PWR;
 }
 
 /* A whole calibration at index, the power of its table's last entry */
@@ -1839,22 +1836,28 @@ static s32 b43_phy_lcn40_papd_try(struct b43_wldev *dev, u8 index, bool full)
 	return i * i + q * q;
 }
 
+/* wl's first index of the PAPD's search at 20 MHz on the BCM43142 */
+#define B43_LCN40_PAPD_START_IDX	45
+
 /*
  * wl's search of the TX index for the PAPD, each step a whole calibration,
- * the last one the full one: from half the index the hardware control was
- * at, up by 3 while the last entry's power stays at its aim or above, then
- * the nearer to the aim of the last two, at 20 MHz up by 1 the same way and
- * again the nearer; then the control back on. That it starts at half the
- * index is from the captures.
+ * the last one the full one: by 3 away from the side of its aim the last
+ * entry's power starts on, up from at or above it, down from below, until
+ * the power crosses it or the index would leave [0, 128), then the nearer
+ * to the aim of the last two; at 20 MHz by 1 the same way from there; then
+ * the control back on. At 40 MHz it starts from half the index the hardware
+ * control was at, as the captures do.
  */
 static void b43_phy_lcn40_papd_cal(struct b43_wldev *dev)
 {
 	static const u8 steps[] = { 3, 1 };
 	struct b43_phy_lcn40 *lcn40 = dev->phy.lcn40;
-	int nsteps = b43_is_40mhz(dev) ? 1 : ARRAY_SIZE(steps);
+	bool bw40 = b43_is_40mhz(dev);
+	int nsteps = bw40 ? 1 : ARRAY_SIZE(steps);
 	s32 pwr, prev, aim = b43_phy_lcn40_papd_aim(dev);
-	u8 save_idx, index;
-	int i, f;
+	int i, f, step, start, index;
+	bool above;
+	u8 save_idx;
 
 	b43_cal_begin(dev, B43_CAL_PAPD);
 	b43_radio_mask(dev, 0x021, ~0x3);
@@ -1863,21 +1866,24 @@ static void b43_phy_lcn40_papd_cal(struct b43_wldev *dev)
 	b43_phy_set(dev, 0x682, 0x1);
 	b43_phy_maskset(dev, 0x682, ~0x1fe, 0x080);
 
-	index = save_idx / 2;
+	start = bw40 ? save_idx / 2 : B43_LCN40_PAPD_START_IDX;
+	index = start;
 	pwr = b43_phy_lcn40_papd_try(dev, index, false);
 	for (i = 0; i < nsteps; i++) {
+		above = pwr >= aim;
+		step = above ? steps[i] : -steps[i];
 		prev = pwr;
-		while (pwr >= aim && index + steps[i] < 128) {
+		while ((pwr >= aim) == above &&
+		       index + step >= 0 && index + step < 128) {
 			prev = pwr;
-			index += steps[i];
+			index += step;
 			pwr = b43_phy_lcn40_papd_try(dev, index, false);
 		}
-		if (index >= steps[i] &&
-		    !(pwr < aim && prev >= aim && prev + pwr >= 2 * aim))
-			index -= steps[i];
+		if ((pwr >= aim) != above && abs(prev - aim) < abs(pwr - aim))
+			index -= step;
 		pwr = b43_phy_lcn40_papd_try(dev, index, i == nsteps - 1);
 	}
-	b43_cal_report(dev, LCN40_CAL_PAPD_IDX, save_idx / 2, index);
+	b43_cal_report(dev, LCN40_CAL_PAPD_IDX, start, index);
 	b43_cal_report_values(dev, LCN40_CAL_PAPD, lcn40->papd_table,
 			      ARRAY_SIZE(lcn40->papd_table));
 	b43_cal_report(dev, LCN40_CAL_PAPD_REGS, lcn40->papd_regs[0],
