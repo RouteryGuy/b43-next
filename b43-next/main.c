@@ -3656,16 +3656,21 @@ static void b43_chip_init_mac(struct b43_wldev *dev)
 				B43_SHM_SH_WATCHDOG_8TU, 10);
 	}
 	/* Enable energy-detect carrier sense in IFSCTL1 and in the copy that
-	 * the firmware restores it from.
+	 * the firmware restores it from, with its 20 MHz lower and 40 MHz bits
+	 * set at 40 MHz and cleared at 20, as wl on the BCM43217.
 	 */
 	if (dev->fw.layout.edcrs) {
+		u16 width = B43_MMIO_IFSCTL1_EDCRS_20L |
+			    B43_MMIO_IFSCTL1_EDCRS_40;
 		u16 ifsctl1 = b43_shm_read16(dev, B43_SHM_SHARED,
 					     B43_SHM_SH_IFSCTL1);
+		u16 set = B43_MMIO_IFSCTL1_EDCRS;
 
+		if (b43_is_40mhz(dev))
+			set |= width;
 		b43_shm_write16(dev, B43_SHM_SHARED, B43_SHM_SH_IFSCTL1,
-				ifsctl1 | B43_MMIO_IFSCTL1_EDCRS);
-		b43_maskset16(dev, B43_MMIO_IFSCTL1, ~0,
-			      B43_MMIO_IFSCTL1_EDCRS);
+				(ifsctl1 & ~width) | set);
+		b43_maskset16(dev, B43_MMIO_IFSCTL1, ~width, set);
 	}
 
 	/* Initially set the wireless operation mode. */
