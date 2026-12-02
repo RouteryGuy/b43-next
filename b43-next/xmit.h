@@ -318,7 +318,6 @@ struct b43_txstatus {
 	u8 acked;		/* Wireless ACK received */
 	u8 rate_tries[B43_TXH_AC_RATES]; /* AC: attempts at each rate block */
 	u8 mpdus;		/* AC: MPDUs the status covers */
-	u8 mpdus_acked;		/* AC: of them acknowledged */
 	u8 mpdu_index;		/* AC: the MPDU being reported, from 0 */
 	u8 mpdus_lost;		/* AC: of them not acknowledged so far */
 	u16 ba_ssn;		/* A-MPDU: sequence number of the first MPDU */
