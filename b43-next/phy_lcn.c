@@ -300,17 +300,17 @@ static void b43_radio_2064_init(struct b43_wldev *dev)
 /* wlc_lcnphy_toggle_afe_pwdn */
 static void b43_phy_lcn_afe_set_unset(struct b43_wldev *dev)
 {
-	u16 afe_ctl2 = b43_phy_read(dev, B43_PHY_LCN_AFE_CTL2);
-	u16 afe_ctl1 = b43_phy_read(dev, B43_PHY_LCN_AFE_CTL1);
+	u16 ovr_val = b43_phy_read(dev, B43_PHY_LCN_AFE_CTL_OVR_VAL);
+	u16 ovr = b43_phy_read(dev, B43_PHY_LCN_AFE_CTL_OVR);
 
-	b43_phy_write(dev, B43_PHY_LCN_AFE_CTL2, afe_ctl2 | 0x1);
-	b43_phy_write(dev, B43_PHY_LCN_AFE_CTL1, afe_ctl1 | 0x1);
+	b43_phy_write(dev, B43_PHY_LCN_AFE_CTL_OVR_VAL, ovr_val | 0x1);
+	b43_phy_write(dev, B43_PHY_LCN_AFE_CTL_OVR, ovr | 0x1);
 
-	b43_phy_write(dev, B43_PHY_LCN_AFE_CTL2, afe_ctl2 & ~0x1);
-	b43_phy_write(dev, B43_PHY_LCN_AFE_CTL1, afe_ctl1 & ~0x1);
+	b43_phy_write(dev, B43_PHY_LCN_AFE_CTL_OVR_VAL, ovr_val & ~0x1);
+	b43_phy_write(dev, B43_PHY_LCN_AFE_CTL_OVR, ovr & ~0x1);
 
-	b43_phy_write(dev, B43_PHY_LCN_AFE_CTL2, afe_ctl2);
-	b43_phy_write(dev, B43_PHY_LCN_AFE_CTL1, afe_ctl1);
+	b43_phy_write(dev, B43_PHY_LCN_AFE_CTL_OVR_VAL, ovr_val);
+	b43_phy_write(dev, B43_PHY_LCN_AFE_CTL_OVR, ovr);
 }
 
 /* wlc_lcnphy_get_pa_gain */
@@ -771,15 +771,6 @@ static void b43_phy_lcn_sense_setup(struct b43_wldev *dev,
 	msleep(1);
 }
 
-/* wl's latch of a TX filter's coefficients */
-static void b43_phy_lcn_latch_tx_iir_filter(struct b43_wldev *dev)
-{
-	b43_phy_set(dev, 0x6da, 0x8000);
-	b43_phy_set(dev, 0x6d3, 0x8000);
-	b43_phy_mask(dev, 0x6d3, (u16)~0x8000);
-	b43_phy_mask(dev, 0x6da, (u16)~0x8000);
-}
-
 static bool b43_phy_lcn_load_tx_iir_cck_filter(struct b43_wldev *dev,
 					       u8 filter_type)
 {
@@ -825,7 +816,7 @@ static bool b43_phy_lcn_load_tx_iir_cck_filter(struct b43_wldev *dev,
 			for (j = 0; j < 16; j++)
 				b43_phy_write(dev, phy_regs[j],
 					      tx_iir_filters_cck[i].values[j]);
-			b43_phy_lcn_latch_tx_iir_filter(dev);
+			b43_lcn_latch_tx_iir_filter(dev);
 			return true;
 		}
 	}
@@ -857,7 +848,7 @@ static bool b43_phy_lcn_load_tx_iir_ofdm_filter(struct b43_wldev *dev,
 			for (j = 0; j < 16; j++)
 				b43_phy_write(dev, phy_regs[j],
 					      tx_iir_filters_ofdm[i].values[j]);
-			b43_phy_lcn_latch_tx_iir_filter(dev);
+			b43_lcn_latch_tx_iir_filter(dev);
 			return true;
 		}
 	}
@@ -1039,15 +1030,6 @@ static void b43_phy_lcn_idle_tssi_est(struct b43_wldev *dev)
 	b43_radio_set(dev, 0x112, 0x80);
 }
 
-/* wlc_lcnphy_tssi2dbm */
-static s32 b43_phy_lcn_tssi2dbm(s32 tssi, s32 a1, s32 b0, s32 b1)
-{
-	s32 a = 32768 + a1 * tssi;
-	s32 b = 1024 * b0 + 64 * b1 * tssi;
-
-	return (2 * b + a) / (2 * a);
-}
-
 /* The power of each TSSI, from the PA's SROM parameters */
 static void b43_phy_lcn_load_tssi_pwr(struct b43_wldev *dev)
 {
@@ -1057,9 +1039,9 @@ static void b43_phy_lcn_load_tssi_pwr(struct b43_wldev *dev)
 	s32 pwr, min_pwr;
 	int tssi;
 
-	min_pwr = b43_phy_lcn_tssi2dbm(125, a1, b0, b1);
+	min_pwr = b43_lcn_tssi2dbm(125, a1, b0, b1);
 	for (tssi = 0; tssi < 128; tssi++) {
-		pwr = b43_phy_lcn_tssi2dbm(tssi, a1, b0, b1);
+		pwr = b43_lcn_tssi2dbm(tssi, a1, b0, b1);
 		b43_lcntab_write(dev, B43_LCNTAB32(0x7, tssi),
 				 max(pwr, min_pwr));
 	}
@@ -1145,18 +1127,6 @@ static void b43_phy_lcn_txrx_spur_avoidance_mode(struct b43_wldev *dev,
  * Calibrations.
  **************************************************/
 
-static const u16 b43_phy_lcn_iqcal_loft_ladder[] = {
-	0x0200, 0x0300, 0x0400, 0x0600, 0x0800, 0x0b00, 0x1000, 0x1001,
-	0x1002, 0x1003, 0x1004, 0x1005, 0x1006, 0x1007, 0x1707, 0x2007,
-	0x2d07, 0x4007, 0x5b07, 0x8007,
-};
-
-static const u16 b43_phy_lcn_iqcal_ir_ladder[] = {
-	0x0100, 0x0200, 0x0400, 0x0600, 0x0800, 0x0b00, 0x1000, 0x1700,
-	0x2000, 0x2d00, 0x4000, 0x4001, 0x4002, 0x4003, 0x4004, 0x4005,
-	0x4006, 0x4007, 0x5b07, 0x8007,
-};
-
 /* The radio registers of the TX I/Q-LO calibration's loopback */
 /* wl's: brcmsmac's 20, with 0x0ff again and 0x0c0, 0x0ca, 0x0c5 */
 static const u16 b43_phy_lcn_iqlo_loopback_regs[] = {
@@ -1239,18 +1209,10 @@ static void b43_phy_lcn_start_tx_tone(struct b43_wldev *dev, s32 freq,
 				      u16 max, bool iqcal)
 {
 	u32 samples[64];
-	u16 n, k;
-	s32 rot;
+	u16 n;
 
 	b43_phy_lcn_deaf_mode(dev, true);
-	for (k = 1; ; k++) {
-		n = 40000 * k / abs(freq);
-		if (n * abs(freq) == 40000 * k)
-			break;
-	}
-	rot = b43_tone_rot(freq, 40);
-	for (k = 0; k < n; k++)
-		samples[k] = b43_tone_pack10(b43_tone_sample(k * rot, max));
+	n = b43_lcn_tone_samples(freq, max, false, 40, samples);
 
 	b43_phy_mask(dev, 0x6d6, ~0x3);
 	b43_phy_set(dev, 0x6da, 0x8);
@@ -1352,21 +1314,6 @@ static void b43_phy_lcn_tx_iqlo_loopback_cleanup(struct b43_wldev *dev,
 				save[i]);
 }
 
-static bool b43_phy_lcn_iqcal_active(struct b43_wldev *dev)
-{
-	return b43_phy_read(dev, 0x451) & 0xc000;
-}
-
-/* wlc_lcnphy_iqcal_wait */
-static bool b43_phy_lcn_iqcal_wait(struct b43_wldev *dev)
-{
-	int i;
-
-	for (i = 0; i <= 5000 && b43_phy_lcn_iqcal_active(dev); i++)
-		udelay(100);
-	return !b43_phy_lcn_iqcal_active(dev);
-}
-
 /*
  * The radio's LO coefficients at 0, wlc_lcnphy_set_tx_iqlo_coeffs()' 0x88:
  * wl's at the periodic calibration's start (#8437) and before the TX
@@ -1433,11 +1380,11 @@ static void b43_phy_lcn_tx_iqlo_cal(struct b43_wldev *dev,
 	b43_phy_write(dev, 0x453, 0xaa9);
 	b43_phy_write(dev, 0x93d, 0xc0);
 	b43_lcntab_write_bulk(dev, B43_LCNTAB16(0x0, 0),
-			      ARRAY_SIZE(b43_phy_lcn_iqcal_loft_ladder),
-			      b43_phy_lcn_iqcal_loft_ladder);
+			      ARRAY_SIZE(b43_lcntab_iqcal_loft_ladder),
+			      b43_lcntab_iqcal_loft_ladder);
 	b43_lcntab_write_bulk(dev, B43_LCNTAB16(0x0, 32),
-			      ARRAY_SIZE(b43_phy_lcn_iqcal_ir_ladder),
-			      b43_phy_lcn_iqcal_ir_ladder);
+			      ARRAY_SIZE(b43_lcntab_iqcal_ir_ladder),
+			      b43_lcntab_iqcal_ir_ladder);
 	b43_phy_lcn_start_tx_tone(dev, 3750, 88, true);
 	b43_phy_write(dev, 0x6da, 0xffff);
 	/* wl reads the control's mode here in every calibration, use unknown */
@@ -1451,7 +1398,7 @@ static void b43_phy_lcn_tx_iqlo_cal(struct b43_wldev *dev,
 			b43_lcntab_write(dev, B43_LCNTAB16(0x0, 69), zero);
 		}
 		b43_phy_write(dev, 0x451, cmds[i]);
-		if (!b43_phy_lcn_iqcal_wait(dev)) {
+		if (!b43_lcn_iqcal_wait(dev)) {
 			b43err(dev->wl, "TX I/Q-LO calibration timed out\n");
 			goto cleanup;
 		}
@@ -1932,10 +1879,6 @@ static const struct { u16 reg, val; } b43_phy_lcn_papd_setup[] = {
 	{ 0x640, 0x337b }, { 0x677, 0x0000 },
 };
 
-static const u32 b43_phy_lcn_papd_samples[] = {
-	0x7fc00, 0x5a569, 0x001ff, 0xa5d69, 0x80400, 0xa5e97, 0x00201, 0x5a697,
-};
-
 #define B43_LCN_PAPD_ENTRIES		64
 /* Set in a write of table 24, read back without it */
 #define B43_LCN_PAPD_WRITE		0x80000
@@ -1955,8 +1898,8 @@ static bool b43_phy_lcn_papd_run(struct b43_wldev *dev)
 		b43_phy_write(dev, b43_phy_lcn_papd_setup[i].reg,
 			      b43_phy_lcn_papd_setup[i].val);
 	b43_lcntab_write_bulk(dev, B43_LCNTAB32(21, 0),
-			      ARRAY_SIZE(b43_phy_lcn_papd_samples),
-			      b43_phy_lcn_papd_samples);
+			      ARRAY_SIZE(b43_lcntab_papd_samples),
+			      b43_lcntab_papd_samples);
 	b43_phy_write(dev, 0x67b, 0x578);
 	b43_phy_write(dev, 0x67c, 0x4100);
 	b43_phy_write(dev, 0x67d, 0);
@@ -2096,7 +2039,7 @@ static void b43_phy_lcn_papd_cal(struct b43_wldev *dev, u8 index)
 	b43_phy_lcn_deaf_mode(dev, false);
 	for (i = 0; i < ARRAY_SIZE(b43_phy_lcn_papd_phy_regs); i++)
 		b43_phy_write(dev, b43_phy_lcn_papd_phy_regs[i], save_phy[i]);
-	b43_phy_lcn_latch_tx_iir_filter(dev);
+	b43_lcn_latch_tx_iir_filter(dev);
 	b43_phy_lcn_papd_comp(dev, true);
 	b43_phy_lcn_set_bbmult(dev, save_bbmult);
 	b43_phy_lcn_set_tx_pwr_ctrl(dev, B43_LCN_TX_PWR_CTRL_HW);
@@ -2153,10 +2096,10 @@ static void b43_phy_lcn_set_channel_tweaks(struct b43_wldev *dev, int channel)
 /* wl's pulse of an AFE override after a tune: on, its value on and off, off */
 static void b43_phy_lcn_afe_pulse(struct b43_wldev *dev, u16 bit)
 {
-	b43_phy_set(dev, B43_PHY_LCN_AFE_CTL1, bit);
-	b43_phy_set(dev, B43_PHY_LCN_AFE_CTL2, bit);
-	b43_phy_mask(dev, B43_PHY_LCN_AFE_CTL2, ~bit);
-	b43_phy_mask(dev, B43_PHY_LCN_AFE_CTL1, ~bit);
+	b43_phy_set(dev, B43_PHY_LCN_AFE_CTL_OVR, bit);
+	b43_phy_set(dev, B43_PHY_LCN_AFE_CTL_OVR_VAL, bit);
+	b43_phy_mask(dev, B43_PHY_LCN_AFE_CTL_OVR_VAL, ~bit);
+	b43_phy_mask(dev, B43_PHY_LCN_AFE_CTL_OVR, ~bit);
 }
 
 /* The calibration's results on a new channel, as wl loads them */
@@ -2179,12 +2122,6 @@ static int b43_phy_lcn_set_channel(struct b43_wldev *dev,
 				   struct ieee80211_channel *channel,
 				   enum nl80211_channel_type channel_type)
 {
-	static const u16 sfo_cfg[14][2] = {
-		{965, 1087}, {967, 1085}, {969, 1082}, {971, 1080}, {973, 1078},
-		{975, 1076}, {977, 1073}, {979, 1071}, {981, 1069}, {983, 1067},
-		{985, 1065}, {987, 1063}, {989, 1060}, {994, 1055},
-	};
-
 	b43_phy_lcn_set_channel_tweaks(dev, channel->hw_value);
 
 	b43_phy_set(dev, 0x44a, 0x44);
@@ -2196,8 +2133,8 @@ static int b43_phy_lcn_set_channel(struct b43_wldev *dev,
 
 	b43_phy_lcn_afe_set_unset(dev);
 
-	b43_phy_write(dev, 0x657, sfo_cfg[channel->hw_value - 1][0]);
-	b43_phy_write(dev, 0x658, sfo_cfg[channel->hw_value - 1][1]);
+	b43_phy_write(dev, 0x657, b43_lcntab_sfo_cfg[channel->hw_value - 1][0]);
+	b43_phy_write(dev, 0x658, b43_lcntab_sfo_cfg[channel->hw_value - 1][1]);
 
 	if (channel->hw_value == 14) {
 		b43_phy_maskset(dev, 0x448, ~(0x3 << 8), (2) << 8);
@@ -2346,29 +2283,29 @@ static void b43_phy_lcn_op_software_rfkill(struct b43_wldev *dev,
 		b43err(dev->wl, "MAC not suspended\n");
 
 	if (blocked) {
-		b43_phy_mask(dev, B43_PHY_LCN_RF_CTL2, ~0x7c00);
-		b43_phy_set(dev, B43_PHY_LCN_RF_CTL1, 0x1f00);
+		b43_phy_mask(dev, B43_PHY_LCN_RF_OVR_VAL0, ~0x7c00);
+		b43_phy_set(dev, B43_PHY_LCN_RF_OVR0, 0x1f00);
 
 		b43_phy_mask(dev, B43_PHY_LCN_RF_CTL5, ~0x7f00);
-		b43_phy_mask(dev, B43_PHY_LCN_RF_CTL4, ~0x2);
-		b43_phy_set(dev, B43_PHY_LCN_RF_CTL3, 0x808);
+		b43_phy_mask(dev, B43_PHY_LCN_RF_OVR_VAL2, ~0x2);
+		b43_phy_set(dev, B43_PHY_LCN_RF_OVR2, 0x808);
 
-		b43_phy_mask(dev, B43_PHY_LCN_RF_CTL7, ~0x8);
-		b43_phy_set(dev, B43_PHY_LCN_RF_CTL6, 0x8);
+		b43_phy_mask(dev, B43_PHY_LCN_RF_OVR_VAL3, ~0x8);
+		b43_phy_set(dev, B43_PHY_LCN_RF_OVR3, 0x8);
 	} else {
-		b43_phy_mask(dev, B43_PHY_LCN_RF_CTL1, ~0x1f00);
-		b43_phy_mask(dev, B43_PHY_LCN_RF_CTL3, ~0x808);
-		b43_phy_mask(dev, B43_PHY_LCN_RF_CTL6, ~0x8);
+		b43_phy_mask(dev, B43_PHY_LCN_RF_OVR0, ~0x1f00);
+		b43_phy_mask(dev, B43_PHY_LCN_RF_OVR2, ~0x808);
+		b43_phy_mask(dev, B43_PHY_LCN_RF_OVR3, ~0x8);
 	}
 }
 
 static void b43_phy_lcn_op_switch_analog(struct b43_wldev *dev, bool on)
 {
 	if (on) {
-		b43_phy_mask(dev, B43_PHY_LCN_AFE_CTL1, ~0x7);
+		b43_phy_mask(dev, B43_PHY_LCN_AFE_CTL_OVR, ~0x7);
 	} else {
-		b43_phy_set(dev, B43_PHY_LCN_AFE_CTL2, 0x7);
-		b43_phy_set(dev, B43_PHY_LCN_AFE_CTL1, 0x7);
+		b43_phy_set(dev, B43_PHY_LCN_AFE_CTL_OVR_VAL, 0x7);
+		b43_phy_set(dev, B43_PHY_LCN_AFE_CTL_OVR, 0x7);
 	}
 }
 
