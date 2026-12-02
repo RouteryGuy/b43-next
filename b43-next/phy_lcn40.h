@@ -41,6 +41,14 @@ struct b43_phy_lcn40 {
 	bool init_done;
 };
 
+/* The LCN40-PHY's own overrides, as wl saves each before its value */
+#define B43_PHY_LCN40_RF_OVR_VAL5		0x572
+#define B43_PHY_LCN40_RF_OVR5			0x573
+#define B43_PHY_LCN40_RF_OVR_VAL6		0x574
+#define B43_PHY_LCN40_RF_OVR6			0x575
+#define B43_PHY_LCN40_AFE_CTL_OVR_VAL1		0x576
+#define B43_PHY_LCN40_AFE_CTL_OVR1		0x577
+
 #define B43_LCN40_SENSE(i)	(0x476 + (i) + ((i) >= 2))
 
 struct b43_phy_operations;

@@ -11,17 +11,38 @@
 #define B43_PHY_LCN_TABLE_DATALO		B43_PHY_OFDM(0x056) /* Table data low */
 #define B43_PHY_LCN_TABLE_DATAHI		B43_PHY_OFDM(0x057) /* Table data high */
 
-/* The overrides by Broadcom's names, as brcmsmac's LCN-PHY keeps them */
+/*
+ * By the names brcmsmac's LCN-PHY keeps in its variables and macros, the
+ * LP-PHY's at the same address, or ours from how wl uses them
+ */
+#define B43_PHY_LCN_AFE_DAC_CTL			0x439
 #define B43_PHY_LCN_AFE_CTL_OVR			0x43b
 #define B43_PHY_LCN_AFE_CTL_OVR_VAL		0x43c
 #define B43_PHY_LCN_RF_OVR0			0x44c
 #define B43_PHY_LCN_RF_OVR_VAL0			0x44d
+#define B43_PHY_LCN_RF_OVR1			0x44e
+#define B43_PHY_LCN_IQLO_CAL_CMD		0x451
+#define B43_PHY_LCN_IQLO_CAL_NUM		0x452
+#define B43_PHY_LCN_IQLO_CAL_G_CTL		0x453
+#define B43_PHY_LCN_TX_PWR_CTRL_CUR_IDX		0x473
+#define B43_PHY_LCN_TX_PWR_CTRL_CMD		0x4a4
+#define B43_PHY_LCN_TX_PWR_CTRL_NNUM		0x4a5
+#define B43_PHY_LCN_TX_PWR_CTRL_IDLE_TSSI	0x4a6
+#define B43_PHY_LCN_TX_PWR_CTRL_TARGET		0x4a7
 #define B43_PHY_LCN_RF_OVR2			0x4b0
 #define B43_PHY_LCN_RF_OVR_VAL2			0x4b1
+#define B43_PHY_LCN_TX_GAIN_OVR_VAL0		0x4b5
+#define B43_PHY_LCN_TX_PWR_CTRL_RF_CTL2		0x4db
 #define B43_PHY_LCN_RF_OVR3			0x4f9
 #define B43_PHY_LCN_RF_OVR_VAL3			0x4fa
+#define B43_PHY_LCN_TX_GAIN_OVR_VAL1		0x4fb
+#define B43_PHY_LCN_CORE1_TX_CTL		0x631
+#define B43_PHY_LCN_CALIB_CLK_EN		0x6da
+#define B43_PHY_LCN_RXFE_CLK_EN			0x6db
+#define B43_PHY_LCN_RF_OVR4			0x938
+#define B43_PHY_LCN_RF_OVR_VAL4			0x939
 
-/* The TX power control's mode, in 0x4a4 */
+/* The TX power control's mode, in B43_PHY_LCN_TX_PWR_CTRL_CMD */
 #define B43_LCN_TX_PWR_CTRL_MASK		0xe000
 #define B43_LCN_TX_PWR_CTRL_OFF			0x0000
 #define B43_LCN_TX_PWR_CTRL_HW			0xe000
@@ -43,10 +64,10 @@ static inline s32 b43_lcn_tssi2dbm(s32 tssi, s32 a1, s32 b0, s32 b1)
 /* wl's latch of a TX filter's coefficients */
 static inline void b43_lcn_latch_tx_iir_filter(struct b43_wldev *dev)
 {
-	b43_phy_set(dev, 0x6da, 0x8000);
+	b43_phy_set(dev, B43_PHY_LCN_CALIB_CLK_EN, 0x8000);
 	b43_phy_set(dev, 0x6d3, 0x8000);
 	b43_phy_mask(dev, 0x6d3, (u16)~0x8000);
-	b43_phy_mask(dev, 0x6da, (u16)~0x8000);
+	b43_phy_mask(dev, B43_PHY_LCN_CALIB_CLK_EN, (u16)~0x8000);
 }
 
 /*
@@ -74,7 +95,7 @@ static inline u16 b43_lcn_tone_samples(s32 freq, u16 max, bool fine,
 
 static inline bool b43_lcn_iqcal_active(struct b43_wldev *dev)
 {
-	return b43_phy_read(dev, 0x451) & 0xc000;
+	return b43_phy_read(dev, B43_PHY_LCN_IQLO_CAL_CMD) & 0xc000;
 }
 
 /* wlc_lcnphy_iqcal_wait */

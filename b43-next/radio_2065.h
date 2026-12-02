@@ -24,6 +24,10 @@ struct b43_wldev;
 #define  R2065_RCCAL_STAT_DONE		0x0010
 #define R2065_RCCAL_CODE		0x017
 
+/* The PLL's divider, in Q20 */
+#define R2065_PLL_HI			0x09a
+#define R2065_PLL_LO			0x09b
+
 /* One pass of the RC-cal engine, and what wl reads at its end */
 struct r2065_rccal_pass {
 	u8 mode, nloop;
