@@ -157,7 +157,6 @@ struct b43_phy_ht {
 	u8 idle_tssi[3];
 	/* 2.4 GHz CCK (802.11b) reception is off */
 	bool cck_rx_off;
-	u8 tssi_delay;
 	u16 rccal[3];
 	u16 t25_off, t25_off2;
 	bool t25_set;

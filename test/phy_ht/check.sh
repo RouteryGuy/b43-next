@@ -1,8 +1,9 @@
 #!/bin/sh
 # Runs the TX power control init of b43_phy_ht_op_init() against every
-# HT-PHY init of the R6400 v1 captures. The window of an init runs from its
-# first table 0x1a read (b43_phy_ht_tx_power_fix()) to the TSSI setup, before
-# the control is turned on, which gates.sh scores.
+# HT-PHY init of the R6400 captures, each board's with its nvram.txt. The
+# window of an init runs from its first table 0x1a read
+# (b43_phy_ht_tx_power_fix()) to the TSSI setup, before the control is
+# turned on, which gates.sh scores.
 #
 #   ./check.sh [-v]
 set -u
@@ -10,8 +11,6 @@ REPO=$(cd "$(dirname "$0")/../.." && pwd)
 . "$REPO/test/paths.sh"
 cd "$(dirname "$0")"
 
-BOARD=$TRACES/bcm4331-rev2/r6400v1
-export HT_NVRAM=$BOARD/nvram.txt
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 
@@ -30,26 +29,30 @@ windows() {
 	{ p2 = p1; p1 = substr($2, 2) }' "$1"
 }
 
-for f in "$BOARD"/traces/mmio-*/*-ops.txt.gz; do
-	ops=$T/$(basename "$f" .gz)
-	zcat "$f" > "$ops"
-	# What the window before left: its channel (ch 6 before the first of
-	# the hot cycle, its untraced warm-up) and, after a BSS start, the TX
-	# gain index of its RX calibration
-	before=6 gain=40
-	windows "$ops" | while read -r first last mark; do
-		printf '%-18s %-14s ' "$(basename "$ops" -ops.txt)" "$mark"
-		# A later init starts from the target the configuration before left;
-		later=1; [ "$mark" = "'up'" ] && later=0
-		ch=$(echo "$(basename "$ops")$mark" |
-			sed -n "s/^cold-2g\([0-9]*\).*/\1/p; s/^hot.*ssid-\([0-9]*\).*/\1/p")
-		HT_LATER=$later HT_CHANNEL=$ch HT_PREV_CHANNEL=$before \
-			HT_TX_GAIN_IDX=$gain \
-			./ht-trace pctl_init "$ops" "$first" "$last" "$@" || echo FAIL > "$T/failed"
-		before=$ch
-		case $mark in *ssid*) gain=10 ;; esac
+for BOARD in "$TRACES"/bcm4331-rev2/r6400v*; do
+	export HT_NVRAM=$BOARD/nvram.txt
+	for f in "$BOARD"/traces/mmio-*/*-ops.txt.gz; do
+		ops=$T/$(basename "$f" .gz)
+		zcat "$f" > "$ops"
+		# What the window before left: its channel (ch 6 before the first of
+		# the hot cycle, its untraced warm-up) and, after a BSS start, the TX
+		# gain index of its RX calibration
+		before=6 gain=40
+		windows "$ops" | while read -r first last mark; do
+			printf '%-18s %-14s ' "$(basename "$ops" -ops.txt)" "$mark"
+			# A later init starts from the target the configuration before left;
+			later=1; [ "$mark" = "'up'" ] && later=0
+			ch=$(echo "$(basename "$ops")$mark" |
+				sed -n -e "s/^\(cold\|attach\)-2g\([0-9]*\).*/\2/p" \
+					-e "s/^hot.*ssid-\([0-9]*\).*/\1/p")
+			HT_LATER=$later HT_CHANNEL=$ch HT_PREV_CHANNEL=$before \
+				HT_TX_GAIN_IDX=$gain \
+				./ht-trace pctl_init "$ops" "$first" "$last" "$@" || echo FAIL > "$T/failed"
+			before=$ch
+			case $mark in *ssid*) gain=10 ;; esac
+		done
+		rm -f "$ops"
 	done
-	rm -f "$ops"
 done
 [ -f "$T/failed" ] && exit 1
 exit 0
