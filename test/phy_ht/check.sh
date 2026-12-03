@@ -2,8 +2,7 @@
 # Runs the TX power control init of b43_phy_ht_op_init() against every
 # HT-PHY init of the R6400 v1 captures. The window of an init runs from its
 # first table 0x1a read (b43_phy_ht_tx_power_fix()) to the TSSI setup, before
-# the control is turned on: on this board b43 fixes a static TX gain there
-# instead (b43_phy_ht_static_txgain()).
+# the control is turned on, which gates.sh scores.
 #
 #   ./check.sh [-v]
 set -u
