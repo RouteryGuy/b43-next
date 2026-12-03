@@ -655,6 +655,15 @@ static u16 b43_generate_tx_phy_ctl1(struct b43_wldev *dev,
 	}
 }
 
+/* PHY control word 1 of a legacy @rate the microcode sends on its own */
+u16 b43_legacy_phy_ctl1(struct b43_wldev *dev, u8 rate)
+{
+	struct b43_tx_rate r;
+
+	b43_tx_rate_legacy(&r, rate, false);
+	return b43_generate_tx_phy_ctl1(dev, &r);
+}
+
 static u8 b43_calc_fallback_rate(u8 bitrate, int gmode)
 {
 	switch (bitrate) {

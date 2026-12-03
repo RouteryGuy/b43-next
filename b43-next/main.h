@@ -60,6 +60,7 @@ static inline int b43_is_ofdm_rate(int rate)
 u8 b43_ieee80211_antenna_sanitize(struct b43_wldev *dev,
 				  u8 antenna_nr);
 u16 b43_antenna_to_phyctl(struct b43_wldev *dev, int antenna);
+u16 b43_ht_txcore(struct b43_wldev *dev, unsigned int nsts);
 
 /*
  * Template RAM advances its address on every data write, and the AC cores'

@@ -149,9 +149,16 @@ static void b43_write_beacon_phytxctl(struct b43_wldev *dev, u16 rate)
 	 * EXTNPHYCTL: its bandwidth field picks the 20 MHz half of a 40 MHz
 	 * channel, as b43_generate_tx_phy_ctl1() does for a frame's. Left
 	 * alone, the first BSS's beacon went out on the lower half, the
-	 * secondary channel at HT40- (egc112, R6400 v2, b43-next#33).
+	 * secondary channel at HT40- (egc112, R6400 v2, b43-next#33). On the
+	 * HT it is the whole word as wl writes it: the rate's power offset and
+	 * the spatial expansion of one stream over the TX cores (0x0802 on
+	 * three cores, 0x0402 on two).
 	 */
-	if (dev->phy.type == B43_PHYTYPE_N || dev->phy.type == B43_PHYTYPE_HT) {
+	if (dev->phy.type == B43_PHYTYPE_HT) {
+		b43_shm_write16(dev, B43_SHM_SHARED, B43_SHM_SH_EXTNPHYCTL,
+				b43_legacy_phy_ctl1(dev, rate) |
+				(b43_ht_txcore(dev, 1) & 0x1F00) << 2);
+	} else if (dev->phy.type == B43_PHYTYPE_N) {
 		const struct cfg80211_chan_def *cd = dev->phy.chandef;
 		u16 ctl1;
 
