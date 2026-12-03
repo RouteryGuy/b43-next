@@ -41,6 +41,7 @@
 #include "rates.h"
 #include "phy_common.h"
 #include "phy_ac.h"
+#include "phy_ht.h"
 #include "dma.h"
 #include "pio.h"
 #include <linux/ktime.h>
@@ -584,6 +585,39 @@ static void b43_tx_ht_protect(struct b43_wldev *dev,
 }
 
 /*
+ * The HT-PHY's power offset of @r, from the row of its bandwidth and
+ * transmit mode (b43_phy_ht_rate_po_update()): legacy OFDM over more than
+ * one chain is CDD, as one stream.
+ */
+static u16 b43_txhdr_ht_po(struct b43_wldev *dev, const struct b43_tx_rate *r)
+{
+	const struct b43_phy_ht *ht = dev->phy.ht;
+	enum b43_ppr_bw bw = r->bw ? B43_PPR_BW_40 : B43_PPR_BW_20;
+	bool cdd = hweight8(dev->txchain) > 1;
+	enum b43_ppr_mode mode;
+	u8 po;
+
+	switch (r->enc) {
+	case B43_TX_CCK:
+		po = ht->rate_po_cck[b43_cck_rate_idx(r->rate)];
+		break;
+	case B43_TX_OFDM:
+		po = ht->rate_po_ofdm[bw][cdd ? B43_PPR_CDD : B43_PPR_SISO]
+				     [r->ofdm - b43_ofdm_rates];
+		break;
+	default:
+		if (r->nss > 1)
+			mode = B43_PPR_SDM;
+		else if (r->stbc)
+			mode = B43_PPR_STBC;
+		else
+			mode = cdd ? B43_PPR_CDD : B43_PPR_SISO;
+		po = ht->rate_po_mcs[bw][mode][r->rate % 8];
+	}
+	return po << 3 & B43_TXH_HT_PHY1_TXPWR_OFFSET;
+}
+
+/*
  * PHY control word 1 of the pre-AC header. A legacy OFDM rate at 40 MHz
  * (an RTS or CTS ahead of a 40 MHz frame) goes on both halves. On the
  * HT-PHY the microcode's own frames carry no mode, coding or modulation
@@ -610,7 +644,7 @@ static u16 b43_generate_tx_phy_ctl1(struct b43_wldev *dev,
 		control = B43_TXH_PHY1_BW_20;
 
 	if (phy->type == B43_PHYTYPE_HT)
-		return control;
+		return control | b43_txhdr_ht_po(dev, r);
 
 	switch (r->enc) {
 	case B43_TX_CCK:

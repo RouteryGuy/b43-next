@@ -182,6 +182,8 @@ struct b43_txhdr {
 #define  B43_TXH_PHY1_MODUL_QAM64	0x1800 /* QAM64 */
 #define  B43_TXH_PHY1_MODUL_QAM256	0x2000 /* QAM256 */
 #define B43_TXH_PHY1_NSS_SHIFT		14
+/* PHY TX control word 1 of the HT-PHY: the bandwidth, then */
+#define B43_TXH_HT_PHY1_TXPWR_OFFSET	0x01F8 /* Half dB under target */
 
 /*
  * TX descriptor of the AC microcode, d11 core revisions 40-63, long format:

@@ -7,6 +7,7 @@
 #include "b43.h"
 #include "xmit.h"
 #include "phy_ac.h"
+#include "phy_ht.h"
 
 void txhdr_emit(const char *name, int ret, const u8 *hdr, unsigned int len,
 		const u8 *tail, unsigned int tail_len);
@@ -71,6 +72,7 @@ static struct b43_wldev dev;
 static struct b43_bus_dev busdev;
 static struct ssbn_sprom sprom;
 static struct b43_phy_ac ac;
+static struct b43_phy_ht ht_phy;
 static struct ieee80211_channel chan;
 static struct cfg80211_chan_def chandef;
 static struct ieee80211_supported_band band;
@@ -103,6 +105,7 @@ static void setup(const struct dev_spec *d)
 	memset(&wl, 0, sizeof(wl));
 	memset(&band, 0, sizeof(band));
 	memset(&ac, 0, sizeof(ac));
+	memset(&ht_phy, 0, sizeof(ht_phy));
 	memset(&wiphy, 0, sizeof(wiphy));
 	memset(&hw, 0, sizeof(hw));
 
@@ -182,6 +185,24 @@ static void setup(const struct dev_spec *d)
 		for (i = 0; i < B43_PPR_BW_NUM * B43_PPR_MCS_RATES; i++)
 			ac.rate_po_vht[i / B43_PPR_MCS_RATES]
 				      [i % B43_PPR_MCS_RATES] = 0x40 + i;
+	}
+	/* Every row of the 6-bit field its own offsets: a wrong row shows */
+	if (d->phy_type == B43_PHYTYPE_HT) {
+		unsigned int bw, m;
+
+		dev.phy.ht = &ht_phy;
+		for (i = 0; i < B43_PPR_CCK_RATES; i++)
+			ht_phy.rate_po_cck[i] = 1 + i;
+		for (bw = 0; bw < 2; bw++) {
+			for (m = 0; m < B43_PPR_OFDM_MODES; m++)
+				for (i = 0; i < B43_PPR_OFDM_RATES; i++)
+					ht_phy.rate_po_ofdm[bw][m][i] =
+						63 - (16 * bw + 8 * m + i);
+			for (m = 0; m < B43_PPR_MODE_NUM; m++)
+				for (i = 0; i < 8; i++)
+					ht_phy.rate_po_mcs[bw][m][i] =
+						32 * bw + 8 * m + i;
+		}
 	}
 
 	memset(&vif, 0, sizeof(vif));

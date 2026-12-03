@@ -142,6 +142,15 @@ struct b43_phy_ht {
 	u8 tx_pwr_target[3];
 	u8 tx_gain_idx;
 	struct b43_ppr tx_pwr_ppr;
+	/*
+	 * Each rate's power offset under the target, in half dB, as PHY
+	 * control word 1 takes it, for 20 and 40 MHz
+	 * (b43_phy_ht_rate_po_update())
+	 */
+	u8 rate_po_cck[B43_PPR_CCK_RATES];
+	u8 rate_po_ofdm[B43_PPR_BW_40 + 1][B43_PPR_OFDM_MODES]
+		       [B43_PPR_OFDM_RATES];
+	u8 rate_po_mcs[B43_PPR_BW_40 + 1][B43_PPR_MODE_NUM][8];
 
 	s32 bb_mult_save[3];
 

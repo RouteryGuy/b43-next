@@ -623,30 +623,6 @@ static void b43_phy_ht_tx_power_fix(struct b43_wldev *dev)
 	b43_phy_ht_tx_gain_fix(dev, dev->phy.ht->tx_gain_idx);
 }
 
-/*
- * The static TX gain index to use instead of the TX power control loop, or
- * -1 for the loop. On the BCM4331 boards with an external PA (Netgear R6400)
- * the loop drives the gain to (near) maximum, which compresses the PA: at a
- * fixed client distance the download doubled (12 -> 22.5 Mbit/s at 802.11g)
- * with the loop off and a fixed gain from table 0x1a entry 0xc0 + index, for
- * every index from 16 up to 40 on the R6400 v2 (BFL_FEM); index 12 shows the
- * first loss, index 8 distorts, index 0 is as bad as the loop. A board with
- * a high-gain external PA (BFL_HGPA, R6400 v1) still compresses at index 16
- * and is clean from 20. Use 24 with BFL_HGPA, else 16: about four steps above
- * the measured edge on both boards. Elsewhere the loop stays on: an Apple
- * BCM4331 card has an external LNA and PA too (BFL_EXTLNA, extpagain 0) but
- * neither flag, and there the loop holds b43_phy_ht_op_recalc_txpower()'s
- * target.
- */
-static int b43_phy_ht_static_txgain(struct b43_wldev *dev)
-{
-	u16 bf = dev->dev->bus_sprom->boardflags_lo;
-
-	if (!(bf & (B43_BFL_FEM | B43_BFL_HGPA)))
-		return -1;
-	return (bf & B43_BFL_HGPA) ? 24 : 16;
-}
-
 static void b43_phy_ht_tx_power_ctl(struct b43_wldev *dev, bool enable)
 {
 	struct b43_phy_ht *phy_ht = dev->phy.ht;
@@ -660,11 +636,6 @@ static void b43_phy_ht_tx_power_ctl(struct b43_wldev *dev, bool enable)
 					    B43_PHY_HT_TX_PCTL_STATUS_C2,
 					    B43_PHY_HT_TX_PCTL_STATUS_C3 };
 	int i;
-	int fixed = enable ? b43_phy_ht_static_txgain(dev) : -1;
-
-	/* On such a board every enable fixes the static gain instead */
-	if (fixed >= 0)
-		enable = false;
 
 	if (!enable) {
 		if (b43_phy_read(dev, B43_PHY_HT_TXPCTL_CMD_C1) & en_bits) {
@@ -697,18 +668,6 @@ static void b43_phy_ht_tx_power_ctl(struct b43_wldev *dev, bool enable)
 	}
 
 	phy_ht->tx_pwr_ctl = enable;
-
-	if (fixed >= 0) {
-		/*
-		 * Keep the index that the calibrations fix again: 40 until
-		 * the RX calibration fixes its own (b43_phy_ht_tx_gain_fix())
-		 */
-		u8 cal_idx = phy_ht->tx_gain_idx;
-
-		b43dbg(dev->wl, "HT-PHY: static TX gain index %d\n", fixed);
-		b43_phy_ht_tx_gain_fix(dev, fixed);
-		phy_ht->tx_gain_idx = cal_idx;
-	}
 }
 
 static void b43_phy_ht_tx_power_ctl_idle_tssi(struct b43_wldev *dev)
@@ -1663,13 +1622,52 @@ static u8 b43_phy_ht_locale_ceiling(const struct ieee80211_channel *chan)
 				    chan->hw_value);
 }
 
+/* A distance under the target in quarter dB as the 6-bit field takes it */
+static u8 b43_phy_ht_po(u8 qdb)
+{
+	return min(b43_ppr_half_db(qdb), 0x3fU);
+}
+
+/*
+ * Each rate's offset under @target, in half dB. For its own frames the
+ * microcode puts word 10 of the rate block in bits 8:3 of PHY control word
+ * 1 (ucode29 0x078D, 0x13AC); wl writes the SROM's half-dB offsets there
+ * (b43_phy_ht_rate_po_write()). b43_generate_tx_phy_ctl1() puts the offset
+ * in the same bits of every frame. A 40 MHz row the SROM loader left empty
+ * takes the 20 MHz one.
+ */
+static void b43_phy_ht_rate_po_update(struct b43_wldev *dev, u8 target)
+{
+	struct b43_phy_ht *phy_ht = dev->phy.ht;
+	const struct b43_ppr *ppr = &phy_ht->tx_pwr_ppr;
+	enum b43_ppr_bw bw, row;
+	struct b43_ppr dist;
+	unsigned int m, i;
+
+	b43_ppr_dist(ppr, target, &dist);
+	for (i = 0; i < B43_PPR_CCK_RATES; i++)
+		phy_ht->rate_po_cck[i] =
+			b43_phy_ht_po(b43_ppr_get_cck(&dist, i));
+	for (bw = B43_PPR_BW_20; bw <= B43_PPR_BW_40; bw++) {
+		row = b43_ppr_get_bw_max(ppr, bw) ? bw : B43_PPR_BW_20;
+		for (m = 0; m < B43_PPR_OFDM_MODES; m++)
+			for (i = 0; i < B43_PPR_OFDM_RATES; i++)
+				phy_ht->rate_po_ofdm[bw][m][i] = b43_phy_ht_po(
+					b43_ppr_get_ofdm(&dist, row, m, i));
+		for (m = 0; m < B43_PPR_MODE_NUM; m++)
+			for (i = 0; i < 8; i++)
+				phy_ht->rate_po_mcs[bw][m][i] = b43_phy_ht_po(
+					b43_ppr_get_mcs(&dist, row, m, i));
+	}
+}
+
 /*
  * The target, the same for every core: brcmsmac's chain, as for the N-PHY
  * and the AC. The SROM's power per rate, capped by wl's locale, the
  * regulatory limit less the antenna gain and the user's, less brcmsmac's
- * 6 qdBm of hardware gain, at least 8 dBm. With a static TX gain the
- * highest of those powers, as wl: on the R6400 0x60 - 6 = 0x5a, and
- * 92 - 6 = 0x56 on ch 1 and 11. Where the loop runs, the lowest.
+ * 6 qdBm of hardware gain, at least 8 dBm. Of those powers the highest, as
+ * wl (on the R6400 0x60 - 6 = 0x5a, 92 - 6 = 0x56 on ch 1 and 11): each
+ * frame goes out its rate's offset under it (b43_phy_ht_rate_po_update()).
  */
 static enum b43_txpwr_result
 b43_phy_ht_op_recalc_txpower(struct b43_wldev *dev, bool ignore_tssi)
@@ -1698,16 +1696,8 @@ b43_phy_ht_op_recalc_txpower(struct b43_wldev *dev, bool ignore_tssi)
 		b43_ppr_apply_max(ppr, INT_TO_Q52(phy->desired_txpower));
 	b43_ppr_add(ppr, -6);
 	b43_ppr_apply_min(ppr, INT_TO_Q52(8));
-	/*
-	 * Where the loop runs (no static TX gain), the weakest rate's: the
-	 * loop holds every frame at the target, and on an Apple BCM4331 64-QAM
-	 * distorts at the strongest rate's. At 5 GHz, channel 112, the target
-	 * 0x46 against 0x36: TCP up 28-35 against 52-57 Mbit/s, down the same.
-	 */
-	if (b43_phy_ht_static_txgain(dev) < 0)
-		target = b43_ppr_get_min(ppr);
-	else
-		target = b43_ppr_get_max(ppr);
+	target = b43_ppr_get_max(ppr);
+	b43_phy_ht_rate_po_update(dev, target);
 
 	if (phy_ht->tx_pwr_target[0] == target)
 		return B43_TXPWR_RES_DONE;
@@ -1927,35 +1917,32 @@ static const struct b43_phy_ht_rate_po_block {
 #define B43_HT_RT_TXPWR_PO	20
 
 /*
- * Each legacy rate's distance under the target, in half dB, into its rate
- * block, CCK on 2.4 GHz only: as wl before it sets the control up again. On
- * the R6400 at ch 6, 36, 48 and 54 Mb/s at 2, 4 and 6, the nibbles of
- * legofdmbw202gpo. With the weakest rate's target, every offset is 0.
+ * Each legacy rate's offset into its rate block, CCK on 2.4 GHz only: as wl
+ * before it sets the control up again. On the R6400 at ch 6, 36, 48 and
+ * 54 Mb/s at 2, 4 and 6, the nibbles of legofdmbw202gpo.
  */
 static void b43_phy_ht_rate_po_write(struct b43_wldev *dev)
 {
 	const struct b43_phy_ht *phy_ht = dev->phy.ht;
-	struct b43_ppr dist;
 	unsigned int i;
 
-	b43_ppr_dist(&phy_ht->tx_pwr_ppr, phy_ht->tx_pwr_target[0], &dist);
 	for (i = 0; i < ARRAY_SIZE(b43_phy_ht_rate_po_blocks); i++) {
 		const struct b43_phy_ht_rate_po_block *r =
 			&b43_phy_ht_rate_po_blocks[i];
 		bool cck = b43_is_cck_rate(r->rate);
 		u16 block;
-		u8 d;
+		u8 po;
 
-		if (cck && !b43_ppr_has_cck(&dist))
+		if (cck && !b43_ppr_has_cck(&phy_ht->tx_pwr_ppr))
 			continue;
 		if (cck)
-			d = b43_ppr_get_cck(&dist, r->idx);
+			po = phy_ht->rate_po_cck[r->idx];
 		else
-			d = b43_ppr_get_ofdm(&dist, B43_PPR_BW_20, B43_PPR_SISO,
-					     r->idx);
+			po = phy_ht->rate_po_ofdm[B43_PPR_BW_20][B43_PPR_SISO]
+						 [r->idx];
 		block = b43_rate_block(dev, r->rate);
 		b43_shm_write16(dev, B43_SHM_SHARED, block + B43_HT_RT_TXPWR_PO,
-				b43_ppr_half_db(d));
+				po);
 	}
 }
 
