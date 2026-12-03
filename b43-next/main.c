@@ -1993,11 +1993,14 @@ void b43_wireless_core_reset(struct b43_wldev *dev, bool gmode)
  * frame with more blocks.
  *
  * A status covers bits 14:8 of word 0 MPDUs, posted in a row from the frame
- * ID on; bits 15:8 and 31:24 of words 2 and 3 count the acknowledged ones
- * at each rate. Word 1 holds the sequence number of the first, and words 1
- * and 2 of the second package the block ack bitmap from it on, as the
- * agcombo's 7.14.43 reports its A-MPDUs (router-data/vd625-agcombo/
- * rxtx-1s-ht-ampdu.zip).
+ * ID on. Word 1 holds the sequence number of the first, and words 1 and 2
+ * of the second package the block ack bitmap from it on, as the agcombo's
+ * 7.14.43 reports its A-MPDUs (router-data/vd625-agcombo/
+ * rxtx-1s-ht-ampdu.zip). Bits 15:8 and 31:24 of words 2 and 3 count
+ * acknowledged MPDUs at each rate, but not always all of them: in 1 to 16 %
+ * of the A-MPDUs, depending on the link, they fall short of what the bitmap
+ * has acknowledged, at times to a few of its MPDUs. The acknowledged MPDUs
+ * are counted from the bitmap instead (b43_txstatus_mpdu_acked()).
  */
 static bool b43_txstatus_read_ac(struct b43_wldev *dev,
 				 struct b43_txstatus *stat)
@@ -2031,8 +2034,6 @@ static bool b43_txstatus_read_ac(struct b43_wldev *dev,
 	stat->rate_tries[2] = w[3] & 0xff;
 	stat->rate_tries[3] = (w[3] >> 16) & 0xff;
 	stat->mpdus = FIELD_GET(B43_TXST_AC_MPDUS, w[0]);
-	stat->mpdus_acked = ((w[2] >> 8) & 0xff) + ((w[2] >> 24) & 0xff) +
-			    ((w[3] >> 8) & 0xff) + ((w[3] >> 24) & 0xff);
 	stat->ba_ssn = w[1] & IEEE80211_MAX_SN;
 	stat->ba_bitmap = stat->raw[5] | ((u64)stat->raw[6] << 32);
 	return true;

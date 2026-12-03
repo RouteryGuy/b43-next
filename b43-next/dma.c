@@ -2408,7 +2408,7 @@ dma_handle_txstatus_one(struct b43_wldev *dev, struct b43_txstatus *status)
 				mpdu.acked = b43_txstatus_mpdu_acked(status,
 								     meta->skb);
 				if (!mpdu.acked)
-					status->mpdus_lost++;
+					mpdu.mpdus_lost = ++status->mpdus_lost;
 				txstat = &mpdu;
 			} else {
 				txstat = status;

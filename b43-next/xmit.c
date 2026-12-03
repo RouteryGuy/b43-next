@@ -2328,8 +2328,9 @@ bool b43_txstatus_mpdu_acked(const struct b43_txstatus *status,
  *
  * The counts of an A-MPDU's status are its MPDUs' attempts: mac80211 takes
  * them as the A-MPDU's, each times ampdu_len, so they are divided by the
- * MPDUs. Its first MPDU carries the A-MPDU's figures for rate control, the
- * others only their acknowledgement.
+ * MPDUs. Its last MPDU carries the A-MPDU's figures for rate control, once
+ * the block ack bits of all of them are counted; the others only their
+ * acknowledgement. A status that covers one MPDU, or none, has its own.
  */
 static void b43_fill_txstatus_rates_ac(struct ieee80211_tx_info *report,
 				       const struct b43_txstatus *status)
@@ -2339,10 +2340,11 @@ static void b43_fill_txstatus_rates_ac(struct ieee80211_tx_info *report,
 
 	if (report->flags & IEEE80211_TX_CTL_AMPDU) {
 		mpdus = max_t(unsigned int, status->mpdus, 1);
-		if (status->mpdu_index == 0) {
+		if (status->mpdu_index + 1 == mpdus) {
 			report->flags |= IEEE80211_TX_STAT_AMPDU;
 			report->status.ampdu_len = mpdus;
-			report->status.ampdu_ack_len = status->mpdus_acked;
+			report->status.ampdu_ack_len = mpdus > 1 ?
+				mpdus - status->mpdus_lost : status->acked;
 		}
 	}
 
