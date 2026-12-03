@@ -124,6 +124,8 @@ static struct b43_wldev *setup(void)
 	sprom.cckbw202gpo = ht_nvram("cckbw202gpo", 0);
 	sprom.legofdmbw202gpo = ht_nvram("legofdmbw202gpo", 0);
 	sprom.mcsbw202gpo = ht_nvram("mcsbw202gpo", 0);
+	sprom.fem.ghz2.tssipos = ht_nvram("tssipos2g", 0);
+	sprom.fem.ghz2.pdet_range = ht_nvram("pdetrange2g", 0);
 	for (c = 0; c < 3; c++) {
 		char v[16];
 		int k;
