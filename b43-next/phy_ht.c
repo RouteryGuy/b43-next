@@ -669,6 +669,40 @@ static void b43_phy_ht_tx_power_ctl(struct b43_wldev *dev, bool enable)
 	phy_ht->tx_pwr_ctl = enable;
 }
 
+#define HT_TSSI_DELAY	0x96
+
+/* Table 8's TSSI vmid and gain per core by the 2.4 GHz power detector
+ * range, as wl writes them; any other range has 0x96 and 0 */
+static const struct {
+	u8 pdet_range;
+	u16 vmid[3];
+	u16 gain[3];
+} b43_phy_ht_tssi_aux[] = {
+	{ 5,  { 0x96, 0x5a, 0x96 }, { 0, 2, 0 } },
+	{ 9,  { 0x68, 0x70, 0x68 }, { 3, 2, 3 } },
+	{ 10, { 0x68, 0x68, 0x68 }, { 3, 3, 3 } },
+	{ 13, { 0x32, 0x32, 0x32 }, { 0, 0, 0 } },
+};
+
+static void b43_phy_ht_tssi_aux_write(struct b43_wldev *dev)
+{
+	static const u16 vmid_any[3] = { 0x96, 0x96, 0x96 }, gain_any[3];
+	u8 range = dev->dev->bus_sprom->fem.ghz2.pdet_range;
+	const u16 *vmid = vmid_any, *gain = gain_any;
+	int i, c;
+
+	for (i = 0; i < ARRAY_SIZE(b43_phy_ht_tssi_aux); i++) {
+		if (b43_phy_ht_tssi_aux[i].pdet_range == range) {
+			vmid = b43_phy_ht_tssi_aux[i].vmid;
+			gain = b43_phy_ht_tssi_aux[i].gain;
+		}
+	}
+	for (c = 0; c < 3; c++) {
+		b43_httab_write(dev, B43_HTTAB16(8, 0x0b + c * 0x10), vmid[c]);
+		b43_httab_write(dev, B43_HTTAB16(8, 0x0f + c * 0x10), gain[c]);
+	}
+}
+
 static void b43_phy_ht_tx_power_ctl_idle_tssi(struct b43_wldev *dev)
 {
 	struct b43_phy_ht *phy_ht = dev->phy.ht;
@@ -715,7 +749,8 @@ static void b43_phy_ht_tx_power_ctl_idle_tssi(struct b43_wldev *dev)
 	b43_phy_ht_poll_rssi(dev, HT_RSSI_TSSI_2G, rssi_buf, nsamp);
 	b43_phy_ht_stop_playback(dev);
 	b43_phy_ht_reset_cca(dev);
-	phy_ht->tssi_delay = b43_httab_read(dev, B43_HTTAB16(8, 0x1b));
+	/* wl reads core 1's vmid here; the TSSI delay does not follow it */
+	b43_httab_read(dev, B43_HTTAB16(8, 0x1b));
 
 	for (core = 0; core < 3; core++) {
 		phy_ht->idle_tssi[core] = (rssi_buf[2 * core] / nsamp) & 0x3f;
@@ -805,7 +840,7 @@ static void b43_phy_ht_tx_power_ctl_setup(struct b43_wldev *dev)
 			idle[2] << B43_PHY_HT_TXPCTL_IDLE_TSSI2_C3_SHIFT);
 
 	b43_phy_maskset(dev, B43_PHY_HT_TXPCTL_N, ~B43_PHY_HT_TXPCTL_N_TSSID,
-			phy_ht->tssi_delay);
+			HT_TSSI_DELAY);
 	b43_phy_maskset(dev, B43_PHY_HT_TXPCTL_N, ~B43_PHY_HT_TXPCTL_N_NPTIL2,
 			0x3 << B43_PHY_HT_TXPCTL_N_NPTIL2_SHIFT);
 	b43_phy_mask(dev, B43_PHY_HT_TXPCTL_CMD_C1, ~0x0800);
@@ -1126,10 +1161,7 @@ lna_done:
 	if (phy_ht->t25_off2)
 		b43_httab_write_few(dev, B43_HTTAB32(0x25, phy_ht->t25_off2), 2,
 				    0xa, 0xa);
-	for (c = 0; c < 3; c++) {
-		b43_httab_write(dev, B43_HTTAB16(8, 0x0b + c * 0x10), 0x96);
-		b43_httab_write(dev, B43_HTTAB16(8, 0x0f + c * 0x10), 0);
-	}
+	b43_phy_ht_tssi_aux_write(dev);
 
 	b43_phy_ht_gain_state_read(dev, &phy_ht->gain_state);
 
@@ -1385,10 +1417,7 @@ static int b43_phy_ht_op_init(struct b43_wldev *dev)
 	b43_httab_write(dev, B43_HTTAB16(8, 0x10), 0x02);
 	b43_httab_write(dev, B43_HTTAB16(8, 0x20), 0x02);
 
-	for (i = 0; i < 3; i++) {
-		b43_httab_write(dev, B43_HTTAB16(8, 0x0b + i * 0x10), 0x96);
-		b43_httab_write(dev, B43_HTTAB16(8, 0x0f + i * 0x10), 0);
-	}
+	b43_phy_ht_tssi_aux_write(dev);
 
 	b43_phy_maskset(dev, 0x1dd, 0xff00, 0x1c);
 	b43_phy_maskset(dev, 0x1db, 0xff00, 0x55);
