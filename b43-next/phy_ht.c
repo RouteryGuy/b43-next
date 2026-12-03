@@ -672,6 +672,15 @@ static void b43_phy_ht_tx_power_ctl(struct b43_wldev *dev, bool enable)
 
 #define HT_TSSI_DELAY	0x96
 
+static bool b43_phy_ht_tssipos(struct b43_wldev *dev)
+{
+	const struct ssbn_sprom *sprom = dev->dev->bus_sprom;
+
+	if (b43_current_band(dev->wl) == NL80211_BAND_5GHZ)
+		return sprom->fem.ghz5.tssipos;
+	return sprom->fem.ghz2.tssipos;
+}
+
 /* Table 8's TSSI vmid and gain per core by the 2.4 GHz power detector
  * range, as wl writes them; any other range has 0x96 and 0 */
 static const struct {
@@ -817,8 +826,8 @@ static void b43_phy_ht_tx_power_ctl_setup(struct b43_wldev *dev)
 	b43_phy_mask(dev, B43_PHY_HT_TXPCTL_CMD_C1,
 		     ~B43_PHY_HT_TXPCTL_CMD_C1_PCTLEN & 0xFFFF);
 
-	/* TODO: Does it depend on sprom->fem.ghz2.tssipos? */
-	b43_phy_set(dev, B43_PHY_HT_TXPCTL_IDLE_TSSI, 0x4000);
+	b43_phy_maskset(dev, B43_PHY_HT_TXPCTL_IDLE_TSSI, ~0x4000,
+			b43_phy_ht_tssipos(dev) ? 0x4000 : 0);
 
 	b43_phy_maskset(dev, B43_PHY_HT_TXPCTL_CMD_C1,
 			~B43_PHY_HT_TXPCTL_CMD_C1_INIT, 0x19);
