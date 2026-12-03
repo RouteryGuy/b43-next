@@ -585,7 +585,11 @@ static void b43_tx_ht_protect(struct b43_wldev *dev,
 
 /*
  * PHY control word 1 of the pre-AC header. A legacy OFDM rate at 40 MHz
- * (an RTS or CTS ahead of a 40 MHz frame) goes on both halves.
+ * (an RTS or CTS ahead of a 40 MHz frame) goes on both halves. On the
+ * HT-PHY the microcode's own frames carry no mode, coding or modulation
+ * here but a power offset in bits 8:3, and it replaces bits 14:10 of every
+ * frame with the spatial expansion of its TX core table
+ * (b43_ht_txcore_write()).
  */
 static u16 b43_generate_tx_phy_ctl1(struct b43_wldev *dev,
 				    const struct b43_tx_rate *r)
@@ -604,6 +608,9 @@ static u16 b43_generate_tx_phy_ctl1(struct b43_wldev *dev,
 		control = B43_TXH_PHY1_BW_20U;
 	else
 		control = B43_TXH_PHY1_BW_20;
+
+	if (phy->type == B43_PHYTYPE_HT)
+		return control;
 
 	switch (r->enc) {
 	case B43_TX_CCK:
