@@ -30,7 +30,7 @@ static int ssbn_pcihost_suspend(struct device *d)
 
 	/* if there is a wakeup enabled child device on ssb bus,
 	   enable pci wakeup posibility. */
-	device_set_wakeup_enable(d, d->power.wakeup_path);
+	device_set_wakeup_enable(d, device_wakeup_path(d));
 
 	pci_prepare_to_sleep(dev);
 
