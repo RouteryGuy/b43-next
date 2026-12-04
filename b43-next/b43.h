@@ -479,6 +479,7 @@ enum {
  * the B43_NR_PAIRWISE_KEYS rows the pairwise keys use.
  */
 #define B43_MBSS_MAX			4
+#define B43_MBSS_BC_MAX			64	/* Held frames per further AP */
 /*
  * Several APs on a BCM4331 (core rev 29, ucode 784), which has no wide
  * address match table: the ucode accepts every receiver address that
@@ -1171,6 +1172,12 @@ struct b43_wl {
 	 * its TBTT.
 	 */
 	struct ieee80211_vif *mbss_vif[B43_MBSS_MAX - 1];
+	/*
+	 * Their broadcast and multicast frames while a station dozes. The
+	 * microcode sends its multicast FIFO after the DTIM beacon of vif, so
+	 * these wait here for the DTIM beacon of their own BSS.
+	 */
+	struct sk_buff_head mbss_bc[B43_MBSS_MAX - 1];
 	/* BCM4331: the factory address, then the further APs' block */
 	struct mac_address mbss_addrs[B43_MBSS_MAX];
 	/* The MAC address of the operating interface. */

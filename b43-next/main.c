@@ -4325,6 +4325,21 @@ static void b43_op_tx(struct ieee80211_hw *hw,
 		return;
 	}
 
+	if (IEEE80211_SKB_CB(skb)->flags & IEEE80211_TX_CTL_SEND_AFTER_DTIM) {
+		int slot = b43_mbss_slot(wl, IEEE80211_SKB_CB(skb)->control.vif);
+
+		if (slot >= 0) {
+			/* b43_mbss_beacons() sends it. */
+			skb_queue_tail(&wl->mbss_bc[slot], skb);
+			if (skb_queue_len(&wl->mbss_bc[slot]) > B43_MBSS_BC_MAX) {
+				skb = skb_dequeue(&wl->mbss_bc[slot]);
+				if (skb)
+					ieee80211_free_txskb(hw, skb);
+			}
+			return;
+		}
+	}
+
 	skb_queue_mapping = skb_get_queue_mapping(skb);
 	skb_queue_tail(&wl->tx_queue[skb_queue_mapping], skb);
 	if (!wl->tx_queue_stopped[skb_queue_mapping])
@@ -6088,6 +6103,8 @@ redo:
 		wl->tx_queue_stopped[queue_num] = false;
 	}
 	b43_ampdu_tx_purge(wl);
+	for (queue_num = 0; queue_num < ARRAY_SIZE(wl->mbss_bc); queue_num++)
+		ieee80211_purge_tx_queue(wl->hw, &wl->mbss_bc[queue_num]);
 	skb_queue_purge(&wl->rx_queue);
 	ieee80211_purge_tx_queue(wl->hw, &wl->txstatus_queue);
 
@@ -7130,6 +7147,7 @@ static void b43_op_remove_interface(struct ieee80211_hw *hw,
 	slot = b43_mbss_slot(wl, vif);
 	if (slot >= 0) {
 		wl->mbss_vif[slot] = NULL;
+		ieee80211_purge_tx_queue(hw, &wl->mbss_bc[slot]);
 		if (b43_status(dev) >= B43_STAT_INITIALIZED)
 			b43_mbss_match(dev, slot, NULL);
 		mutex_unlock(&wl->mutex);
@@ -7147,6 +7165,7 @@ static void b43_op_remove_interface(struct ieee80211_hw *hw,
 	}
 	if (next) {
 		wl->mbss_vif[i] = NULL;
+		ieee80211_purge_tx_queue(hw, &wl->mbss_bc[i]);
 		if (b43_amt_wide(dev))
 			b43_amt_write(dev, B43_AMT_MBSS(i), NULL, 0);
 		wl->vif = next;
@@ -8368,6 +8387,8 @@ static struct b43_wl *b43_wireless_init(struct b43_bus_dev *dev)
 		skb_queue_head_init(&wl->tx_queue[queue_num]);
 		wl->tx_queue_stopped[queue_num] = false;
 	}
+	for (queue_num = 0; queue_num < ARRAY_SIZE(wl->mbss_bc); queue_num++)
+		skb_queue_head_init(&wl->mbss_bc[queue_num]);
 	skb_queue_head_init(&wl->rx_queue);
 	skb_queue_head_init(&wl->txstatus_queue);
 
