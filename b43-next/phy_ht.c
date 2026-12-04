@@ -426,6 +426,65 @@ static void b43_phy_ht_bphy_reset(struct b43_wldev *dev, bool reset)
  * Samples
  **************************************************/
 
+/*
+ * The RX cores as wl sets them when rxchain leaves a core out: in RX_CORES
+ * and the RF sequence's cores, then a reset to RX with the PHY kept in
+ * carrier search (classifier and clip detection off) while a sample plays.
+ * The RF sequence's TX cores and bits 2:0 get back their values, the
+ * sample registers theirs.
+ */
+static void b43_phy_ht_set_rx_cores(struct b43_wldev *dev, u8 rx, u8 tx)
+{
+	static const u16 clip_off[3] = { 0xffff, 0xffff, 0xffff };
+	u16 core, seq_mode, dep, loop, wait, cmd, cls, clip[3];
+	int i;
+
+	core = b43_phy_read(dev, B43_PHY_HT_RF_SEQ_CORE);
+	seq_mode = b43_phy_read(dev, B43_PHY_HT_RF_SEQ_MODE);
+	dep = b43_phy_read(dev, B43_PHY_HT_SAMP_DEP_CNT);
+	loop = b43_phy_read(dev, B43_PHY_HT_SAMP_LOOP_CNT);
+	wait = b43_phy_read(dev, B43_PHY_HT_SAMP_WAIT_CNT);
+	cmd = b43_phy_read(dev, B43_PHY_HT_SAMP_CMD);
+
+	b43_phy_maskset(dev, B43_PHY_HT_RX_CORES, ~0x0007, rx);
+	b43_phy_maskset(dev, B43_PHY_HT_RF_SEQ_CORE, ~0x0070, rx << 4);
+	b43_phy_maskset(dev, B43_PHY_HT_RF_SEQ_CORE, ~0x7000, tx << 12);
+	b43_phy_mask(dev, B43_PHY_HT_RF_SEQ_CORE, ~0x0007);
+	b43_phy_set(dev, B43_PHY_HT_RF_SEQ_MODE,
+		    B43_PHY_HT_RF_SEQ_MODE_CA_OVER);
+
+	cls = b43_phy_ht_classifier(dev, 0, 0);
+	b43_phy_ht_classifier(dev, B43_PHY_HT_CLASS_CTL_CCK_EN |
+			      B43_PHY_HT_CLASS_CTL_OFDM_EN, 0);
+	b43_phy_ht_read_clip_detection(dev, clip);
+	b43_phy_ht_write_clip_detection(dev, clip_off);
+	b43_phy_ht_reset_cca(dev);
+
+	b43_phy_write(dev, B43_PHY_HT_SAMP_DEP_CNT, 0);
+	b43_phy_write(dev, B43_PHY_HT_SAMP_LOOP_CNT, 0xffff);
+	b43_phy_write(dev, B43_PHY_HT_SAMP_WAIT_CNT, 0);
+	b43_phy_mask(dev, B43_PHY_HT_SAMP_CMD, ~0x0008);
+	b43_phy_set(dev, B43_PHY_HT_SAMP_CMD, 0x0001);
+	for (i = 0; i < 100; i++) {
+		if (!(b43_phy_read(dev, B43_PHY_HT_RF_SEQ_STATUS) & 1))
+			break;
+		udelay(10);
+	}
+
+	b43_phy_ht_classifier(dev, B43_PHY_HT_CLASS_CTL_CCK_EN |
+			      B43_PHY_HT_CLASS_CTL_OFDM_EN, cls);
+	b43_phy_ht_write_clip_detection(dev, clip);
+	b43_phy_set(dev, B43_PHY_HT_SAMP_CMD, B43_PHY_HT_SAMP_CMD_STOP);
+
+	b43_phy_maskset(dev, B43_PHY_HT_RF_SEQ_CORE, ~0x7000, core & 0x7000);
+	b43_phy_maskset(dev, B43_PHY_HT_RF_SEQ_CORE, ~0x0007, core & 0x0007);
+	b43_phy_write(dev, B43_PHY_HT_RF_SEQ_MODE, seq_mode);
+	b43_phy_write(dev, B43_PHY_HT_SAMP_DEP_CNT, dep);
+	b43_phy_write(dev, B43_PHY_HT_SAMP_LOOP_CNT, loop);
+	b43_phy_write(dev, B43_PHY_HT_SAMP_WAIT_CNT, wait);
+	b43_phy_write(dev, B43_PHY_HT_SAMP_CMD, cmd);
+}
+
 static void b43_phy_ht_stop_playback(struct b43_wldev *dev)
 {
 	struct b43_phy_ht *phy_ht = dev->phy.ht;
@@ -1467,6 +1526,8 @@ static int b43_phy_ht_op_init(struct b43_wldev *dev)
 	b43_phy_ht_tx_power_ctl_idle_tssi(dev);
 	b43_phy_ht_tx_power_ctl_setup(dev);
 	b43_phy_ht_tssi_setup(dev);
+	if (dev->rxchain != 0x7)
+		b43_phy_ht_set_rx_cores(dev, dev->rxchain, dev->txchain);
 	b43_phy_ht_tx_power_ctl(dev, saved_tx_pwr_ctl);
 	phy_ht->crsmin_idx = 0;
 	phy_ht->crsmin_since = 0;
@@ -2399,9 +2460,9 @@ static void b43_phy_ht_rxcal_setup(struct b43_wldev *dev, int core,
 	b43_phy_mask(dev, afe, 0xffff);
 	b43_phy_set(dev, over, 0x0040);
 
-	sv->r801 = b43_phy_read(dev, B43_PHY_EXTG(0x001));
-	b43_phy_mask(dev, B43_PHY_EXTG(0x001), ~0x7000);
-	b43_phy_maskset(dev, B43_PHY_EXTG(0x001), ~0x0007, 1 << core);
+	sv->r801 = b43_phy_read(dev, B43_PHY_HT_RF_SEQ_CORE);
+	b43_phy_mask(dev, B43_PHY_HT_RF_SEQ_CORE, ~0x7000);
+	b43_phy_maskset(dev, B43_PHY_HT_RF_SEQ_CORE, ~0x0007, 1 << core);
 
 	sv->rfctl[0] = b43_phy_read(dev, rf + 0xc);
 	b43_phy_mask(dev, rf + 0xc, 0xffff);
@@ -2468,7 +2529,7 @@ static void b43_phy_ht_rxcal_restore(struct b43_wldev *dev, int core,
 	b43_httab_write_bulk(dev, B43_HTTAB16(7, 0x110), 3, sv->gain);
 	b43_phy_write(dev, B43_PHY_HT_AFE_C1 + core * 4, sv->afe);
 	b43_phy_write(dev, B43_PHY_HT_AFE_C1_OVER + core * 4, sv->afe_over);
-	b43_phy_write(dev, B43_PHY_EXTG(0x001), sv->r801);
+	b43_phy_write(dev, B43_PHY_HT_RF_SEQ_CORE, sv->r801);
 	for (i = 0; i < 7; i++)
 		b43_phy_write(dev, rf + b43_phy_ht_rxcal_rfctl[i], sv->rfctl[i]);
 	b43_phy_write(dev, 0x297 + core * 4, sv->r297);

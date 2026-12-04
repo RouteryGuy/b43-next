@@ -139,6 +139,8 @@ static struct b43_wldev *setup(void)
 	}
 
 	wldev.dev = &busdev;
+	wldev.rxchain = ht_nvram("rxchain", 7);
+	wldev.txchain = ht_nvram("txchain", 7);
 	wldev.wl = &wl;
 	wldev.phy.ops = &b43_phyops_ht;
 	wldev.phy.ht = &phy_ht;
