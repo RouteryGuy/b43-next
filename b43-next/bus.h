@@ -54,6 +54,15 @@ struct b43_bus_dev {
 	u8 core_rev;
 };
 
+static inline bool b43_bus_is_bcma(struct b43_bus_dev *dev)
+{
+#ifdef CONFIG_B43_NEXT_BCMA
+	return dev->bus_type == B43_BUS_BCMA;
+#else
+	return false;
+#endif
+}
+
 static inline bool b43_bus_host_is_pcmcia(struct b43_bus_dev *dev)
 {
 #ifdef CONFIG_B43_NEXT_SSB

@@ -6655,7 +6655,7 @@ static int b43_txfifo_init_ht(struct b43_wldev *dev)
 	bool valid = true;
 	int i;
 
-	if (dev->dev->bus_type != B43_BUS_BCMA || dev->use_pio)
+	if (!b43_bus_is_bcma(dev->dev) || dev->use_pio)
 		return 0;
 	if (b43_nphy_ht_enabled(dev))
 		blocks = b43_txfifo_blocks_nphy;

@@ -806,6 +806,7 @@ int bcm47xx_get_sprom_ssb(struct ssbn_bus *bus, struct ssbn_sprom *out)
 	}
 }
 
+#ifdef CONFIG_B43_NEXT_BCMA
 /*
  * Having many NVRAM entries for PCI devices led to repeating prefixes like
  * pci/1/1/ all the time and wasting flash space. So at some point Broadcom
@@ -912,3 +913,4 @@ int bcm47xx_get_sprom_bcma(struct bcmn_bus *bus, struct ssbn_sprom *out)
 
 	return 0;
 }
+#endif /* CONFIG_B43_NEXT_BCMA */
