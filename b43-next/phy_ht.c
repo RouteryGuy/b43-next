@@ -481,10 +481,9 @@ static void b43_phy_ht_run_samples(struct b43_wldev *dev, u16 samps, u16 loops,
 	b43_phy_set(dev, B43_PHY_HT_RF_SEQ_MODE,
 		    B43_PHY_HT_RF_SEQ_MODE_CA_OVER);
 
-	/* TODO: find out mask bits! Do we need more function arguments? */
-	b43_phy_mask(dev, B43_PHY_HT_SAMP_CMD, ~0);
-	b43_phy_mask(dev, B43_PHY_HT_SAMP_CMD, ~0);
-	b43_phy_mask(dev, B43_PHY_HT_IQLOCAL_CMDGCTL, 0x7fff);
+	b43_phy_mask(dev, B43_PHY_HT_SAMP_CMD, ~0x0004);
+	b43_phy_mask(dev, B43_PHY_HT_SAMP_CMD, ~0x0001);
+	b43_phy_mask(dev, B43_PHY_HT_IQLOCAL_CMDGCTL, 0x3fff);
 	if (iqmode)
 		b43_phy_set(dev, B43_PHY_HT_IQLOCAL_CMDGCTL, 0x8000);
 	else
@@ -601,14 +600,9 @@ static void b43_phy_ht_tx_gain_fix(struct b43_wldev *dev, u8 idx)
 	 */
 	dev->phy.ht->tx_gain_idx = idx;
 	for (i = 0; i < 3; i++) {
-		u16 mask;
 		u32 tmp = b43_httab_read(dev, B43_HTTAB32(26, 0xc0 + idx));
 
-		if (0) /* FIXME */
-			mask = 0x2 << (i * 4);
-		else
-			mask = 0;
-		b43_phy_mask(dev, B43_PHY_EXTG(0x108), mask);
+		b43_phy_mask(dev, B43_PHY_EXTG(0x108), ~(0x7 << (i * 4)));
 
 		b43_httab_write(dev, B43_HTTAB16(7, 0x110 + i), tmp >> 16);
 		b43_httab_write(dev, B43_HTTAB8(13, 0x63 + (i * 4)),
@@ -1233,8 +1227,7 @@ static void b43_phy_ht_channel_setup(struct b43_wldev *dev,
 			b43_phy_mask(dev, B43_PHY_HT_TEST, ~0x840);
 	}
 
-	if (1) /* TODO: On N it's for early devices only, what about HT? */
-		b43_phy_ht_tx_power_fix(dev);
+	b43_phy_ht_tx_power_fix(dev);
 
 	b43_phy_ht_spur_avoid(dev, new_channel);
 	b43_phy_ht_gain_ctl_setup(dev, new_channel);
@@ -1456,7 +1449,6 @@ static int b43_phy_ht_op_init(struct b43_wldev *dev)
 
 	b43_mac_phy_clock_set(dev, true);
 
-	/* TODO: Should we restore it? Or store it in global PHY info? */
 	b43_phy_ht_classifier(dev, 0, 0);
 	b43_phy_ht_read_clip_detection(dev, clip_state);
 
