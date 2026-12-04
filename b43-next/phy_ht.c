@@ -1537,8 +1537,9 @@ static int b43_phy_ht_op_init(struct b43_wldev *dev)
 	u16 tmp;
 	u16 clip_state[3];
 	bool saved_tx_pwr_ctl;
-	bool anapactrl = dev->dev->bus_sprom->boardflags2_hi &
-			 SSBN_BFL2_HI_ANAPACTRL_2G;
+	bool anapactrl = (dev->dev->bus_sprom->boardflags2_hi &
+			  SSBN_BFL2_HI_ANAPACTRL_2G) &&
+			 b43_current_band(dev->wl) == NL80211_BAND_2GHZ;
 	int i, c;
 
 	if (dev->dev->bus_type != B43_BUS_BCMA) {
@@ -1664,15 +1665,24 @@ static int b43_phy_ht_op_init(struct b43_wldev *dev)
 		b43_phy_ht_gain_state_write(dev, &phy_ht->gain_state);
 	}
 
-	b43_httab_write_few(dev, B43_HTTAB16(7, 0x10), 9, 0x4, 0x3, 0x6, 0x5,
-			    0x2, 0x1, 0x8, 0x1f, 0x1f);
-	b43_httab_write_few(dev, B43_HTTAB16(7, 0x90), 9, anapactrl ? 0x46 : 0x08,
-			    0x4, 0x2, 0x2, 0x4, 0x4, 0x6, 0x1, 0x1);
-	for (i = 0; i < 7; i++) {
-		b43_httab_write(dev, B43_HTTAB16(7, 0x19 + i), 0x1f);
-		b43_httab_write(dev, B43_HTTAB16(7, 0x99 + i), 0x1);
-	}
+	/*
+	 * Without the analog PA control wl 7.14 on the QEMU board and 6.30 on
+	 * the Apple card at 5 GHz leave table 7 alone and set 0x828 instead;
+	 * 6.30 there does not write 0x259 either.
+	 */
 	if (anapactrl) {
+		b43_httab_write_few(dev, B43_HTTAB16(7, 0x10), 9, 0x4, 0x3, 0x6,
+				    0x5, 0x2, 0x1, 0x8, 0x1f, 0x1f);
+		b43_httab_write_few(dev, B43_HTTAB16(7, 0x90), 9, 0x46, 0x4, 0x2,
+				    0x2, 0x4, 0x4, 0x6, 0x1, 0x1);
+		for (i = 0; i < 7; i++) {
+			b43_httab_write(dev, B43_HTTAB16(7, 0x19 + i), 0x1f);
+			b43_httab_write(dev, B43_HTTAB16(7, 0x99 + i), 0x1);
+		}
+	} else {
+		b43_phy_set(dev, B43_PHY_EXTG(0x028), 0x7);
+	}
+	if (b43_current_band(dev->wl) == NL80211_BAND_2GHZ) {
 		b43_phy_maskset(dev, 0x259, ~0x00f0, 0x0040);
 		b43_phy_maskset(dev, 0x259, ~0x0f00, 0x0400);
 	}
