@@ -8446,8 +8446,6 @@ static void b43_bcma_remove(struct bcmn_device *core)
 	cancel_work_sync(&wl->firmware_load);
 
 	B43_WARN_ON(!wl);
-	if (!wldev->fw.ucode.data)
-		return;			/* NULL if firmware never loaded */
 	if (wl->current_dev == wldev && wl->hw_registered) {
 		b43_leds_stop(wldev);
 		ieee80211_unregister_hw(wl->hw);
@@ -8521,8 +8519,6 @@ static void b43_ssb_remove(struct ssbn_device *sdev)
 	cancel_work_sync(&wl->firmware_load);
 
 	B43_WARN_ON(!wl);
-	if (!wldev->fw.ucode.data)
-		return;			/* NULL if firmware never loaded */
 	if (wl->current_dev == wldev && wl->hw_registered) {
 		b43_leds_stop(wldev);
 		ieee80211_unregister_hw(wl->hw);
