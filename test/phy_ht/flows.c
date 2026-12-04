@@ -83,17 +83,29 @@ u16 b43_rate_block(struct b43_wldev *dev, u16 hw_value)
 				  map + 2 * slot[hw_value]);
 }
 
+static u16 ht_freq(long ch)
+{
+	return ch > 14 ? 5000 + 5 * ch : 2407 + 5 * ch;
+}
+
+static void set_channel(long ch)
+{
+	chan.hw_value = ch;
+	chan.center_freq = ht_freq(ch);
+	chan.band = ch > 14 ? NL80211_BAND_5GHZ : NL80211_BAND_2GHZ;
+}
+
 static struct b43_wldev *setup(void)
 {
-	int c;
+	static const char *const sub5[] = { "l", "", "h" };
+	int c, s;
 
-	chan.hw_value = ht_env("HT_CHANNEL", 6);
-	chan.center_freq = 2407 + 5 * chan.hw_value;
+	set_channel(ht_env("HT_CHANNEL", 6));
 	hw.conf.chandef.chan = &chan;
 	/* HT_CENTER: the centre channel of a 40 MHz block */
 	if (ht_env("HT_CENTER", 0)) {
 		hw.conf.chandef.width = NL80211_CHAN_WIDTH_40;
-		hw.conf.chandef.center_freq1 = 2407 + 5 * ht_env("HT_CENTER", 0);
+		hw.conf.chandef.center_freq1 = ht_freq(ht_env("HT_CENTER", 0));
 	} else {
 		hw.conf.chandef.width = NL80211_CHAN_WIDTH_20;
 		hw.conf.chandef.center_freq1 = chan.center_freq;
@@ -127,6 +139,18 @@ static struct b43_wldev *setup(void)
 	sprom.fem.ghz2.tssipos = ht_nvram("tssipos2g", 0);
 	sprom.fem.ghz2.pdet_range = ht_nvram("pdetrange2g", 0);
 	sprom.elna2g = ht_nvram("elna2g", 0);
+	sprom.legofdmbw205glpo = ht_nvram("legofdmbw205glpo", 0);
+	sprom.legofdmbw205gmpo = ht_nvram("legofdmbw205gmpo", 0);
+	sprom.legofdmbw205ghpo = ht_nvram("legofdmbw205ghpo", 0);
+	sprom.mcsbw205glpo = ht_nvram("mcsbw205glpo", 0);
+	sprom.mcsbw205gmpo = ht_nvram("mcsbw205gmpo", 0);
+	sprom.mcsbw205ghpo = ht_nvram("mcsbw205ghpo", 0);
+	sprom.mcsbw405glpo = ht_nvram("mcsbw405glpo", 0);
+	sprom.mcsbw405gmpo = ht_nvram("mcsbw405gmpo", 0);
+	sprom.mcsbw405ghpo = ht_nvram("mcsbw405ghpo", 0);
+	sprom.fem.ghz5.tssipos = ht_nvram("tssipos5g", 0);
+	sprom.fem.ghz5.pdet_range = ht_nvram("pdetrange5g", 0);
+	sprom.elna5g = ht_nvram("elna5g", 0);
 	for (c = 0; c < 3; c++) {
 		char v[16];
 		int k;
@@ -137,6 +161,22 @@ static struct b43_wldev *setup(void)
 		}
 		snprintf(v, sizeof(v), "maxp2ga%d", c);
 		sprom.core_pwr_info[c].maxpwr_2g = ht_nvram(v, 0);
+		for (s = 0; s < 3; s++)
+			for (k = 0; k < 3; k++) {
+				u16 *pa[] = { sprom.core_pwr_info[c].pa_5gl,
+					      sprom.core_pwr_info[c].pa_5g,
+					      sprom.core_pwr_info[c].pa_5gh };
+
+				snprintf(v, sizeof(v), "pa5g%sw%da%d",
+					 sub5[s], k, c);
+				pa[s][k] = (s16)ht_nvram(v, 0);
+			}
+		snprintf(v, sizeof(v), "maxp5gla%d", c);
+		sprom.core_pwr_info[c].maxpwr_5gl = ht_nvram(v, 0);
+		snprintf(v, sizeof(v), "maxp5ga%d", c);
+		sprom.core_pwr_info[c].maxpwr_5g = ht_nvram(v, 0);
+		snprintf(v, sizeof(v), "maxp5gha%d", c);
+		sprom.core_pwr_info[c].maxpwr_5gh = ht_nvram(v, 0);
 	}
 
 	wldev.dev = &busdev;
@@ -160,9 +200,9 @@ static struct b43_wldev *setup(void)
 /* The target the configuration before computed, on HT_PREV_CHANNEL */
 static void prev_target(struct b43_wldev *dev)
 {
-	chan.hw_value = ht_env("HT_PREV_CHANNEL", chan.hw_value);
+	set_channel(ht_env("HT_PREV_CHANNEL", chan.hw_value));
 	b43_phy_ht_op_recalc_txpower(dev, true);
-	chan.hw_value = ht_env("HT_CHANNEL", 6);
+	set_channel(ht_env("HT_CHANNEL", 6));
 }
 
 /*

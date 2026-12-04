@@ -298,17 +298,26 @@ void ht_core(const char *fn)
 		core_calls[i].n++;
 }
 
+/*
+ * A variable of the nvram, global or of the radio under test (HT_NVRAM_PREFIX,
+ * pci/1/1/ by default): the R6400's nvram.txt holds its 5 GHz radio's too.
+ */
 long ht_nvram(const char *name, long dflt)
 {
+	const char *prefix = getenv("HT_NVRAM_PREFIX") ?: "pci/1/1/";
 	char line[256];
-	size_t n = strlen(name);
+	size_t n = strlen(name), np = strlen(prefix);
 	long v = dflt;
 	FILE *f = nvram_path ? fopen(nvram_path, "r") : NULL;
 
 	while (f && fgets(line, sizeof(line), f)) {
-		char *p = strrchr(line, '/');
+		char *p = line;
 
-		p = p ? p + 1 : line;
+		if (strchr(line, '/')) {
+			if (strncmp(line, prefix, np))
+				continue;
+			p += np;
+		}
 		if (!strncmp(p, name, n) && p[n] == '=') {
 			v = strtol(p + n + 1, NULL, 0);
 			break;
