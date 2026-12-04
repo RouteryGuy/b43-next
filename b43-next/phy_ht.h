@@ -165,11 +165,12 @@ struct b43_phy_ht {
 	unsigned int wd_ticks;
 
 	/*
-	 * The CRS minimum power the watchdog writes to 0x280 and 0x283: its
-	 * index, the turns since the last write, the last turn's glitch and
-	 * bad PLCP counters and whether the last two turns were over the
-	 * threshold (bit 0 the last).
+	 * The CRS minimum power the watchdog writes to 0x280 and 0x283: the
+	 * channel setup's value, its index, the turns since the last write,
+	 * the last turn's glitch and bad PLCP counters and whether the last
+	 * two turns were over the threshold (bit 0 the last).
 	 */
+	u8 crsmin_base;
 	unsigned int crsmin_idx;
 	unsigned int crsmin_since;
 	u16 glitch_prev[4];
