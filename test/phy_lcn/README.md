@@ -1,12 +1,12 @@
 # test/phy_lcn — the LCN-PHY against wl's bus
 
-Compiles `phy_lcn.c`, `tables_phy_lcn.c` and the files every PHY links
-against as they are, against the kernel headers (as `../integration` does),
-puts a BCM4313 (chip rev 1, core rev 24, LCN-PHY rev 1, radio 2064 rev 1) on
-a bus that turns their MMIO, agent and ChipCommon accesses into the ops
-`mmio2ops.py` prints, serves every read from the capture and compares the
-two streams. It is `../phy_n` for the LCN-PHY; the capture is the Compaq
-CQ57's under `$TRACES/bcm4313-rev1/compaq-cq57`.
+Compiles `phy_lcn.c`, `tables_phy_lcn.c`, `tables_phy_lcn_common.c` and the
+files every PHY links against as they are, against the kernel headers (as
+`../integration` does), puts a BCM4313 (chip rev 1, core rev 24, LCN-PHY rev
+1, radio 2064 rev 1) on a bus that turns their MMIO, agent and ChipCommon
+accesses into the ops `mmio2ops.py` prints, serves every read from the capture
+and compares the two streams. It is `../phy_n` for the LCN-PHY; the capture is
+the Compaq CQ57's under `$TRACES/bcm4313-rev1/compaq-cq57`.
 
 ```sh
 make K=... KG=...        # the kernel headers, see ../integration/README.md

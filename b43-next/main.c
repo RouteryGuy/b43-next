@@ -156,6 +156,7 @@ static const struct bcmn_device_id b43_bcma_tbl[] = {
 	BCMN_CORE(BCMN_MANUF_BCM, BCMN_CORE_80211, 0x1C, BCMN_ANY_CLASS),
 	BCMN_CORE(BCMN_MANUF_BCM, BCMN_CORE_80211, 0x1D, BCMN_ANY_CLASS),
 	BCMN_CORE(BCMN_MANUF_BCM, BCMN_CORE_80211, 0x1E, BCMN_ANY_CLASS),
+	BCMN_CORE(BCMN_MANUF_BCM, BCMN_CORE_80211, 0x21, BCMN_ANY_CLASS),
 	BCMN_CORE(BCMN_MANUF_BCM, BCMN_CORE_80211, 0x28, BCMN_ANY_CLASS),
 	BCMN_CORE(BCMN_MANUF_BCM, BCMN_CORE_80211, 0x2A, BCMN_ANY_CLASS),
 	{},
@@ -1330,7 +1331,8 @@ void b43_dummy_transmission(struct b43_wldev *dev, bool ofdm, bool pa_on)
 	value = (ofdm ? 0x41 : 0x40);
 	b43_write16(dev, B43_MMIO_TXE0_PHYCTL, value);
 	if (phy->type == B43_PHYTYPE_N || phy->type == B43_PHYTYPE_LP ||
-	    phy->type == B43_PHYTYPE_LCN || phy->type == B43_PHYTYPE_AC)
+	    phy->type == B43_PHYTYPE_LCN || phy->type == B43_PHYTYPE_LCN40 ||
+	    phy->type == B43_PHYTYPE_AC)
 		b43_write16(dev, B43_MMIO_TXE0_PHYCTL1, 0x1A02);
 
 	b43_write16(dev, B43_MMIO_TXE0_WM_0, 0x0000);
@@ -1348,6 +1350,7 @@ void b43_dummy_transmission(struct b43_wldev *dev, bool ofdm, bool pa_on)
 	switch (phy->type) {
 	case B43_PHYTYPE_N:
 	case B43_PHYTYPE_LCN:
+	case B43_PHYTYPE_LCN40:
 		b43_write16(dev, B43_MMIO_TXE0_AUX, 0x00D0);
 		break;
 	case B43_PHYTYPE_LP:
@@ -1849,6 +1852,26 @@ void b43_wireless_core_phy_pll_reset(struct b43_wldev *dev)
 	}
 }
 
+/*
+ * The BCM43142's request of the PHY PLL. wl makes it in psm_corectlsts where
+ * brcms_b_core_phypll_ctl() makes the other chips' in clk_ctl_st: at the end
+ * of every core reset, and it takes it back before it disables the core.
+ * What it waits for in its two reads after the request is not known: every
+ * read of the captures has bits 13-15 set.
+ */
+static void b43_bcm43142_phy_pll_ctl(struct b43_wldev *dev, bool on)
+{
+	if (on) {
+		b43_maskset16(dev, B43_MMIO_PSM_CORECTLSTS, 0xffff,
+			      B43_PSM_CORECTLSTS_PHY_PLL_REQ);
+		b43_read16(dev, B43_MMIO_PSM_CORECTLSTS);
+	} else {
+		b43_maskset16(dev, B43_MMIO_PSM_CORECTLSTS,
+			      ~B43_PSM_CORECTLSTS_PHY_PLL_REQ, 0);
+	}
+	b43_read16(dev, B43_MMIO_PSM_CORECTLSTS);
+}
+
 #ifdef CONFIG_B43_NEXT_BCMA
 static void b43_bcma_phy_reset(struct b43_wldev *dev)
 {
@@ -1884,6 +1907,20 @@ static void b43_bcma_wireless_core_reset(struct b43_wldev *dev, bool gmode)
 		flags |= B43_BCMA_IOCTL_GMODE;
 	b43_device_enable(dev, flags);
 
+	/*
+	 * wl on the BCM43142 turns the MAC's side of the PHY clock on at every
+	 * core reset, before MACCTL enables the IHR, so through the object
+	 * window (IHR word n is MMIO 0x400 + 2n): bit 14 with it first, then
+	 * the clock alone. What bit 14 is is not known.
+	 */
+	if (dev->dev->chip_id == BCMN_CHIP_ID_BCM43142) {
+		u16 hdr = (B43_MMIO_PSM_PHY_HDR - 0x400) / 2;
+
+		b43_shm_write16(dev, B43_SHM_HW, hdr,
+				0x4000 | B43_PSM_HDR_MAC_PHY_CLOCK_EN);
+		b43_shm_write16(dev, B43_SHM_HW, hdr, B43_PSM_HDR_MAC_PHY_CLOCK_EN);
+	}
+
 	if (b43_is_ac_core(dev)) {
 		u16 tmp;
 
@@ -1908,9 +1945,12 @@ static void b43_bcma_wireless_core_reset(struct b43_wldev *dev, bool gmode)
 	 * alike: both status bits are already up when it reads clk_ctl_st.
 	 * Requesting them only when they are not keeps that sequence and does
 	 * not leave the core without them on a board where they are down.
+	 * On the BCM43142 wl requests neither there.
 	 */
-	if (!b43_is_ac_core(dev) ||
-	    (bcmn_read32(dev->dev->bdev, BCMN_CLKCTLST) & status) != status)
+	if (dev->dev->chip_id == BCMN_CHIP_ID_BCM43142)
+		b43_bcm43142_phy_pll_ctl(dev, true);
+	else if (!b43_is_ac_core(dev) ||
+		 (bcmn_read32(dev->dev->bdev, BCMN_CLKCTLST) & status) != status)
 		bcmn_core_pll_ctl(dev->dev->bdev, req, status, true);
 }
 #endif
@@ -2046,7 +2086,7 @@ static void b43_decode_txstatus(u32 v0, u32 v1, struct b43_txstatus *stat)
 
 	stat->cookie = (v0 >> 16);
 	stat->seq = (v1 & 0x0000FFFF);
-	stat->phy_stat = ((v1 & 0x00FF0000) >> 16);
+	stat->phy_stat = v1 >> 16;
 	tmp = (v0 & 0x0000FFFF);
 	stat->frame_count = ((tmp & 0xF000) >> 12);
 	stat->rts_count = ((tmp & 0x0F00) >> 8);
@@ -3210,6 +3250,13 @@ void b43_mac_switch_freq(struct b43_wldev *dev, u8 spurmode)
 			b43_write16(dev, B43_MMIO_TSF_CLK_FRAC_HIGH, 0x8);
 			break;
 		}
+	} else if (dev->phy.type == B43_PHYTYPE_LCN40) {
+		/*
+		 * 97 MHz, the BCM43142's 485 MHz PLL over 5: wl writes it after
+		 * reading PLL control 0 (frequency target 0x307fe at 20 MHz).
+		 */
+		b43_write16(dev, B43_MMIO_TSF_CLK_FRAC_LOW, 0x8E83);
+		b43_write16(dev, B43_MMIO_TSF_CLK_FRAC_HIGH, 0xA);
 	} else if (dev->phy.type == B43_PHYTYPE_LCN) {
 		switch (spurmode) {
 		case 1: /* 82 Mhz */
@@ -3267,13 +3314,14 @@ static void b43_adjust_opmode(struct b43_wldev *dev)
 	if (wl->filter_flags & FIF_OTHER_BSS)
 		ctl |= B43_MACCTL_PROMISC;
 	/*
-	 * The AC and HT cores' stock driver runs an AP with beacon
+	 * The AC, HT and LCN40 cores' stock driver runs an AP with beacon
 	 * promiscuity on (MACCONTROL 0x0416040x at the bus on every board
-	 * captured, the R6400 v1 too); it sets it wherever an AP is active on
-	 * an HT-capable band.
+	 * captured, the R6400 v1 and the HP 2230 too); it sets it wherever an
+	 * AP is active on an HT-capable band.
 	 */
 	if ((ctl & B43_MACCTL_AP) && (dev->phy.type == B43_PHYTYPE_AC ||
-				      dev->phy.type == B43_PHYTYPE_HT))
+				      dev->phy.type == B43_PHYTYPE_HT ||
+				      dev->phy.type == B43_PHYTYPE_LCN40))
 		ctl |= B43_MACCTL_BEACPROMISC;
 
 	/* Workaround: On old hardware the HW-MAC-address-filter
@@ -3358,13 +3406,14 @@ static void b43_rate_memory_init(struct b43_wldev *dev)
 		break;
 	case B43_PHYTYPE_AC:
 	case B43_PHYTYPE_LCN:
+	case B43_PHYTYPE_LCN40:
 		/*
 		 * The AC and LCN microcodes reach their rate blocks through the
 		 * direct and basic maps at B43_SHM_SH_OFDMDIRECT and following,
 		 * and 0x480-0x4ff is no table of theirs: the BCM4313's wl
-		 * never touches it. Their basic maps are written at the init,
-		 * by b43_phy_ac_basic_rate_map() and b43_basic_rates_init(),
-		 * and by b43_update_basic_rates().
+		 * never touches it, nor does the BCM43142's. Their basic maps
+		 * are written at the init, by b43_phy_ac_basic_rate_map() and
+		 * b43_basic_rates_init(), and by b43_update_basic_rates().
 		 */
 		break;
 	default:
@@ -3382,7 +3431,9 @@ static void b43_set_phytxctl_defaults(struct b43_wldev *dev)
 
 	ctl |= B43_TXH_PHY_ENC_CCK;
 	ctl |= b43_antenna_to_phyctl(dev, B43_ANTENNA_DEFAULT);
-	ctl |= B43_TXH_PHY_TXPWR;
+	/* wl leaves the power field clear on the LCN40-PHY: 0x0040 */
+	if (dev->phy.type != B43_PHYTYPE_LCN40)
+		ctl |= B43_TXH_PHY_TXPWR;
 
 	b43_shm_write16(dev, B43_SHM_SHARED, B43_SHM_SH_BEACPHYCTL, ctl);
 	b43_shm_write16(dev, B43_SHM_SHARED, B43_SHM_SH_ACKCTSPHYCTL, ctl);
@@ -3580,6 +3631,28 @@ static void b43_chip_exit(struct b43_wldev *dev)
 	/* firmware is released later */
 }
 
+/*
+ * Energy-detect carrier sense in IFSCTL1 and in the copy that the firmware
+ * restores it from, with its 20 MHz lower and 40 MHz bits set at 40 MHz and
+ * cleared at 20, as wl on the BCM43217 at its up: at the core init and at
+ * the width changes, which b43 makes without one.
+ */
+static void b43_edcrs_set(struct b43_wldev *dev)
+{
+	u16 width = B43_MMIO_IFSCTL1_EDCRS_20L | B43_MMIO_IFSCTL1_EDCRS_40;
+	u16 set = B43_MMIO_IFSCTL1_EDCRS;
+	u16 ifsctl1;
+
+	if (!dev->fw.layout.edcrs)
+		return;
+	if (b43_is_40mhz(dev))
+		set |= width;
+	ifsctl1 = b43_shm_read16(dev, B43_SHM_SHARED, B43_SHM_SH_IFSCTL1);
+	b43_shm_write16(dev, B43_SHM_SHARED, B43_SHM_SH_IFSCTL1,
+			(ifsctl1 & ~width) | set);
+	b43_maskset16(dev, B43_MMIO_IFSCTL1, ~width, set);
+}
+
 /* Initialize the chip
  * https://bcm-specs.sipsolutions.net/ChipInit
  */
@@ -3605,18 +3678,7 @@ static void b43_chip_init_mac(struct b43_wldev *dev)
 		b43_shm_write16(dev, B43_SHM_SHARED,
 				B43_SHM_SH_WATCHDOG_8TU, 10);
 	}
-	/* Enable energy-detect carrier sense in IFSCTL1 and in the copy that
-	 * the firmware restores it from.
-	 */
-	if (dev->fw.layout.edcrs) {
-		u16 ifsctl1 = b43_shm_read16(dev, B43_SHM_SHARED,
-					     B43_SHM_SH_IFSCTL1);
-
-		b43_shm_write16(dev, B43_SHM_SHARED, B43_SHM_SH_IFSCTL1,
-				ifsctl1 | B43_MMIO_IFSCTL1_EDCRS);
-		b43_maskset16(dev, B43_MMIO_IFSCTL1, ~0,
-			      B43_MMIO_IFSCTL1_EDCRS);
-	}
+	b43_edcrs_set(dev);
 
 	/* Initially set the wireless operation mode. */
 	b43_adjust_opmode(dev);
@@ -3661,6 +3723,15 @@ static void b43_chip_init_mac(struct b43_wldev *dev)
 	}
 }
 
+/*
+ * Whether the PHY's init tunes the channel itself and its stock driver goes
+ * from there to the up without another switch: the LCN40-PHY's
+ */
+static bool b43_phy_init_tunes(struct b43_wldev *dev)
+{
+	return dev->phy.type == B43_PHYTYPE_LCN40;
+}
+
 /* Turn the Analog on and initialize the PHY, then the antenna defaults. */
 static int b43_phy_bringup(struct b43_wldev *dev)
 {
@@ -3671,6 +3742,8 @@ static int b43_phy_bringup(struct b43_wldev *dev)
 	err = b43_phy_init(dev);
 	if (err)
 		return err;
+	if (b43_phy_init_tunes(dev))
+		dev->tuned_chandef = *phy->chandef;
 
 	/* Disable Interference Mitigation. */
 	if (phy->ops->interf_mitigation)
@@ -5178,25 +5251,34 @@ static void b43_set_beacon_listen_interval(struct b43_wldev *dev, u16 interval)
 	b43_shm_write16(dev, B43_SHM_SHARED, B43_SHM_SH_BCN_LI, interval);
 }
 
-/* Expects wl->mutex locked. Change the N-PHY bandwidth with a PHY reset and
- * initialise the PHY again.
+/* Expects wl->mutex locked. Change the N-PHY or LCN40-PHY bandwidth with a
+ * PHY reset and initialise the PHY again.
  */
 static int b43_switch_bandwidth(struct b43_wldev *dev)
 {
 #ifdef CONFIG_B43_NEXT_BCMA
 	u32 bits = b43_is_40mhz(dev) ? B43_BCMA_IOCTL_PHY_BW_40MHZ :
 				       B43_BCMA_IOCTL_PHY_BW_20MHZ;
+	int err;
 
 	if (dev->dev->bus_type != B43_BUS_BCMA ||
-	    dev->phy.type != B43_PHYTYPE_N)
+	    (dev->phy.type != B43_PHYTYPE_N &&
+	     dev->phy.type != B43_PHYTYPE_LCN40))
 		return 0;
 	if ((dev->phy.bw_clkbits ?: B43_BCMA_IOCTL_PHY_BW_20MHZ) == bits)
 		return 0;
 
+	b43_edcrs_set(dev);
 	b43dbg(dev->wl, "Switching to %u MHz\n", b43_is_40mhz(dev) ? 40 : 20);
-	b43_phy_bw_clk_set(dev, bits);
-	b43_bcma_phy_reset(dev);
-	return b43_phy_init(dev);
+	/* The LCN40-PHY's init resets the PHY with the width, as wl's up */
+	if (dev->phy.type == B43_PHYTYPE_N) {
+		b43_phy_bw_clk_set(dev, bits);
+		b43_bcma_phy_reset(dev);
+	}
+	err = b43_phy_init(dev);
+	if (!err && b43_phy_init_tunes(dev))
+		dev->tuned_chandef = *dev->phy.chandef;
+	return err;
 #else
 	return 0;
 #endif
@@ -5478,6 +5560,7 @@ static int b43_op_config(struct ieee80211_hw *hw, int radio_idx, u32 changed)
 	struct ieee80211_conf *conf = &hw->conf;
 	bool ac = phy->type == B43_PHYTYPE_AC;
 	bool recycles = b43_phy_recycles(dev);
+	bool tracks = recycles || b43_phy_init_tunes(dev);
 	bool cac_was = dev->cac_pending;
 	bool retune = true;
 	bool switched = false;
@@ -5512,7 +5595,7 @@ static int b43_op_config(struct ieee80211_hw *hw, int radio_idx, u32 changed)
 		 * b43_op_bss_info_changed(), and the release in between leaves
 		 * it as it is.
 		 */
-		if (recycles)
+		if (tracks)
 			retune = b43_retune_needed(dev, &conf->chandef);
 		if (ac) {
 			bool cac = b43_ac_cac_needed(wl, conf);
@@ -5542,7 +5625,7 @@ static int b43_op_config(struct ieee80211_hw *hw, int radio_idx, u32 changed)
 				b43_switch_channel(dev, phy->channel);
 			}
 			switched = true;
-			if (recycles)
+			if (tracks)
 				dev->tuned_chandef = conf->chandef;
 			if (ac)
 				b43_txbf_update_slots(dev);
@@ -6211,6 +6294,12 @@ static int b43_phy_versioning(struct b43_wldev *dev)
 			unsupported = 1;
 		break;
 #endif
+#ifdef CONFIG_B43_NEXT_PHY_LCN40
+	case B43_PHYTYPE_LCN40:
+		if (phy_rev != 3)
+			unsupported = 1;
+		break;
+#endif
 #ifdef CONFIG_B43_NEXT_PHY_AC
 	case B43_PHYTYPE_AC:
 		if (phy_rev > 1)
@@ -6230,7 +6319,7 @@ static int b43_phy_versioning(struct b43_wldev *dev)
 		analog_type, phy_type, b43_phy_name(dev, phy_type), phy_rev);
 
 	/* Get RADIO versioning */
-	if (b43_is_ac_core(dev)) {
+	if (b43_is_ac_core(dev) || phy_type == B43_PHYTYPE_LCN40) {
 		radio_manuf = 0x17F;
 
 		b43_write16f(dev, B43_MMIO_RADIO24_CONTROL, 0);
@@ -6308,6 +6397,10 @@ static int b43_phy_versioning(struct b43_wldev *dev)
 		break;
 	case B43_PHYTYPE_LCN:
 		if (radio_id != 0x2064)
+			unsupported = 1;
+		break;
+	case B43_PHYTYPE_LCN40:
+		if (radio_id != 0x2065 || radio_rev != 0)
 			unsupported = 1;
 		break;
 	case B43_PHYTYPE_AC:
@@ -6408,13 +6501,15 @@ static void b43_bluetooth_coext_enable(struct b43_wldev *dev)
 	if (dev->phy.type != B43_PHYTYPE_B && !dev->phy.gmode)
 		return;
 	/*
-	 * The AC microcodes take the host flags from the PHY's shadow, which
-	 * this write would bypass. The stock driver sets HOSTF1 bit 4 only on
-	 * 2.4 GHz, together with HOSTF3 0x1100, the chipcommon SECI setup and
-	 * the MAC's BTCX registers, none of which b43 programs: the flag alone
-	 * would run the microcode's coexistence engine on unconfigured inputs.
+	 * The stock driver of the AC and LCN40 cores sets HOSTF1 bit 4 only
+	 * on 2.4 GHz, together with HOSTF3 0x1100, the chipcommon SECI or ECI
+	 * setup and the MAC's BTCX registers, none of which b43 programs: the
+	 * flag alone would run the microcode's coexistence engine on
+	 * unconfigured inputs. The AC microcodes also take the host flags
+	 * from the PHY's shadow, which this write would bypass.
 	 */
-	if (dev->phy.type == B43_PHYTYPE_AC)
+	if (dev->phy.type == B43_PHYTYPE_AC ||
+	    dev->phy.type == B43_PHYTYPE_LCN40)
 		return;
 
 	hf = b43_hf_read(dev);
@@ -6539,6 +6634,8 @@ static void b43_wireless_core_exit(struct b43_wldev *dev)
 	dev->phy.ops->switch_analog(dev, 0);
 	b43_beacon_release(dev->wl);
 
+	if (dev->dev->chip_id == BCMN_CHIP_ID_BCM43142)
+		b43_bcm43142_phy_pll_ctl(dev, false);
 	b43_device_disable(dev, 0);
 	b43_bus_may_powerdown(dev);
 }
@@ -6583,11 +6680,13 @@ static bool b43_txfifo_set(struct b43_wldev *dev,
 
 /*
  * The TX FIFOs of the pre-AC cores with HT, in 256-byte blocks from block 6,
- * BK/BE/VI/VO/BCMC/ATIM: the BCM43227's, and the BCM4331's as wl 7.14 sizes
- * them on the R6400 v1 (mmio-cold).
+ * BK/BE/VI/VO/BCMC/ATIM: the BCM43227's, the BCM4331's as wl 7.14 sizes
+ * them on the R6400 v1 (mmio-cold), and the BCM43142's as wl sizes them on
+ * the HP 2230 (mmio-attach).
  */
 static const u8 b43_txfifo_blocks_nphy[6] = { 9, 98, 22, 14, 14, 5 };
 static const u8 b43_txfifo_blocks_htphy[6] = { 150, 223, 223, 21, 17, 5 };
+static const u8 b43_txfifo_blocks_lcn40[6] = { 9, 58, 22, 14, 14, 5 };
 
 static int b43_txfifo_init_ht(struct b43_wldev *dev)
 {
@@ -6604,6 +6703,8 @@ static int b43_txfifo_init_ht(struct b43_wldev *dev)
 		blocks = b43_txfifo_blocks_nphy;
 	else if (dev->phy.type == B43_PHYTYPE_HT)
 		blocks = b43_txfifo_blocks_htphy;
+	else if (dev->phy.type == B43_PHYTYPE_LCN40)
+		blocks = b43_txfifo_blocks_lcn40;
 	else
 		return 0;
 	for (i = 0; i < 6; i++) {
@@ -6677,7 +6778,7 @@ static void b43_rx_lazy_init(struct b43_wldev *dev)
 	u32 frames = timeout ? 32 : 1;
 
 	if (b43_using_pio_transfers(dev) || dev->dev->core_rev < 16 ||
-	    dev->phy.type == B43_PHYTYPE_AC)
+	    dev->dev->core_rev > 30)
 		return;
 	b43_write32(dev, B43_MMIO_RX_LAZY,
 		    (frames << B43_RX_LAZY_FRAMES_SHIFT) |
@@ -6786,24 +6887,30 @@ static int b43_wireless_core_init(struct b43_wldev *dev)
 			B43_LONG_FALLBACK_LIMIT);
 
 	/*
-	 * The initvals leave IFSCTL at 0x0f0b and the four entries of the
-	 * table behind it at 2. Both stock drivers captured at the bus, 7.14
-	 * on the agcombo and 6.30 on the MacBookAir6,1, clear bit 3 and set
-	 * entry 0, the one IFSCTL then selects, to 1.
+	 * The initvals leave the four AIFSN entries at 2; brcmsmac's coreinit
+	 * selects entry 0 and sets it to 1, as wl does on every core captured
+	 * from rev 24 (BCM4313) on. IFSCTL's bit 3, which the initvals set,
+	 * reads back clear on all of them.
 	 */
-	if (phy->type == B43_PHYTYPE_AC) {
-		b43_maskset16(dev, B43_MMIO_IFSCTL, ~B43_MMIO_IFSCTL_BIT3, 0);
-		b43_write16(dev, B43_MMIO_IFSTBL, 1);
+	if (dev->dev->core_rev >= 24) {
+		b43_maskset16(dev, B43_MMIO_IFSCTL, 0x0fff, 0);
+		b43_write16(dev, B43_MMIO_IFSAIFSN, 1);
 	}
 
 	/*
 	 * Cells the stock driver always writes over the microcode's defaults.
 	 * The values are the same on a BCM4352 and a BCM4360, on every channel
 	 * and both driver versions, so none is board data; most are known only
-	 * by their b43.h names. A cell the stock driver writes more than once
-	 * (host flags 4 and 5 gain bits as it goes) takes its final value: the
-	 * end state matches, not the order. The beacon TSF offset depends on
-	 * the mode, see b43_adjust_opmode().
+	 * by their b43.h names. wl writes the same on the BCM43142 but for
+	 * HOSTF5 bit 3 (mmio-attach). A cell the stock driver writes more than
+	 * once (host flags 4 and 5 gain bits as it goes) takes its final value:
+	 * the end state matches, not the order. The beacon TSF offset depends on
+	 * the mode, see b43_adjust_opmode(). HOSTF4 bit 5 turns on the
+	 * microcode's TX aging against AGING_THRSH (832.127 at 0x01B9): with
+	 * the cell at 0, every other frame comes back suppressed on b43-tools'
+	 * virtual chip. wl writes 800 there right before the bit on the
+	 * BCM43142 (mmio-attach); on the AC-PHY
+	 * b43_phy_ac_op_switch_channel() writes it.
 	 *
 	 * The probe-response offload stays off (HOSTF2 bit 0, set by
 	 * b43_phy_ac_op_switch_channel(); the PRMAXTIME below is overwritten
@@ -6811,7 +6918,7 @@ static int b43_wireless_core_init(struct b43_wldev *dev)
 	 * and so is HOSTF5 bit 15, with which the microcode keeps probe
 	 * requests for itself.
 	 */
-	if (dev->dev->core_rev >= 42) {
+	if (dev->dev->core_rev >= 42 || phy->type == B43_PHYTYPE_LCN40) {
 		b43_shm_write16(dev, B43_SHM_SHARED,
 				B43_SHM_SH_MAXBFRAMES, 8);
 		b43_shm_write16(dev, B43_SHM_SHARED,
@@ -6820,10 +6927,14 @@ static int b43_wireless_core_init(struct b43_wldev *dev)
 				B43_SHM_SH_DEFAULTIV, 0x000a);
 		b43_shm_write16(dev, B43_SHM_SHARED,
 				B43_SHM_SH_RFATT, 0x0480);
+		if (phy->type == B43_PHYTYPE_LCN40)
+			b43_shm_write16(dev, B43_SHM_SHARED,
+					B43_SHM_SH_AGING_THRSH, 0x0320);
 		b43_shm_write16(dev, B43_SHM_SHARED,
 				B43_SHM_SH_HOSTF4, 0x0060);
-		b43_shm_write16(dev, B43_SHM_SHARED,
-				B43_SHM_SH_HOSTF5, 0x0088);
+		b43_shm_write16(dev, B43_SHM_SHARED, B43_SHM_SH_HOSTF5,
+				phy->type == B43_PHYTYPE_LCN40 ?
+				0x0080 : 0x0088);
 	}
 
 	/*
@@ -6892,6 +7003,8 @@ static int b43_wireless_core_init(struct b43_wldev *dev)
 	}
 	if (err)
 		goto err_chip_exit;
+	if (phy->type == B43_PHYTYPE_LCN40)
+		b43_mac_switch_freq(dev, 0);
 	b43_rx_lazy_init(dev);
 	/* The microcode drops longer frames, by default those over 2352
 	 * bytes: a QoS data frame with CCMP and a 2304-byte MSDU is longer.
@@ -7812,13 +7925,18 @@ static int b43_setup_bands(struct b43_wldev *dev,
 		 * runs 20 and 40 MHz as wl 7.14's beacons on the R6400
 		 * announce it: the short guard interval at both widths, CCK
 		 * in a 40 MHz BSS (HT capabilities 0x187f at 40 MHz, 0x083d
-		 * at 20).
+		 * at 20). The LCN40-PHY as wl 7.14's on the HP 2230 at 40 MHz:
+		 * 0x1062, A-MPDU spacing 8 us.
 		 */
 		ht->cap = IEEE80211_HT_CAP_SM_PS | IEEE80211_HT_CAP_SGI_20;
 		if (dev->phy.type == B43_PHYTYPE_HT)
 			ht->cap |= IEEE80211_HT_CAP_LDPC_CODING |
 				   IEEE80211_HT_CAP_GRN_FLD |
 				   IEEE80211_HT_CAP_SUP_WIDTH_20_40 |
+				   IEEE80211_HT_CAP_SGI_40 |
+				   IEEE80211_HT_CAP_DSSSCCK40;
+		if (dev->phy.type == B43_PHYTYPE_LCN40)
+			ht->cap |= IEEE80211_HT_CAP_SUP_WIDTH_20_40 |
 				   IEEE80211_HT_CAP_SGI_40 |
 				   IEEE80211_HT_CAP_DSSSCCK40;
 		if (dev->phy.nphy_ht)
@@ -7828,7 +7946,9 @@ static int b43_setup_bands(struct b43_wldev *dev,
 				   IEEE80211_HT_CAP_DSSSCCK40 |
 				   1 << IEEE80211_HT_CAP_RX_STBC_SHIFT;
 		ht->ampdu_factor = IEEE80211_HT_MAX_AMPDU_64K;
-		ht->ampdu_density = IEEE80211_HT_MPDU_DENSITY_4;
+		ht->ampdu_density = dev->phy.type == B43_PHYTYPE_LCN40 ?
+				    IEEE80211_HT_MPDU_DENSITY_8 :
+				    IEEE80211_HT_MPDU_DENSITY_4;
 		ht->mcs.rx_mask[0] = 0xff;
 		if (have_2ghz_phy) {
 			struct ieee80211_supported_band *band =
@@ -7981,6 +8101,7 @@ static void b43_supported_bands(struct b43_wldev *dev, bool *have_2ghz_phy,
 	case B43_PHYTYPE_LP:
 	case B43_PHYTYPE_HT:
 	case B43_PHYTYPE_LCN:
+	case B43_PHYTYPE_LCN40:
 		*have_2ghz_phy = true;
 		*have_5ghz_phy = false;
 		return;
@@ -8080,6 +8201,8 @@ static int b43_wireless_core_attach(struct b43_wldev *dev)
 	INIT_WORK(&dev->restart_work, b43_chip_reset);
 
 	dev->phy.ops->switch_analog(dev, 0);
+	if (dev->dev->chip_id == BCMN_CHIP_ID_BCM43142)
+		b43_bcm43142_phy_pll_ctl(dev, false);
 	b43_device_disable(dev, 0);
 	b43_bus_may_powerdown(dev);
 

@@ -119,6 +119,7 @@
 #define B43_MMIO_RCMTA_COUNT		0x43C
 #define B43_MMIO_PSM_PHY_HDR		0x492
 #define B43_MMIO_PSM_PC_REG1		0x4D0	/* brcmsmac's psm_pc_reg_1 */
+#define B43_MMIO_PSM_CORECTLSTS		0x4F0	/* brcmsmac's psm_corectlsts */
 #define B43_MMIO_RADIO_HWENABLED_LO	0x49A
 #define B43_MMIO_GPIO_CONTROL		0x49C
 #define B43_MMIO_GPIO_MASK		0x49E
@@ -173,8 +174,7 @@
 #define B43_MMIO_RNG			0x65A
 #define B43_MMIO_IFSSLOT		0x684	/* Interframe slot time */
 #define B43_MMIO_IFSCTL			0x688	/* Interframe space control */
-#define  B43_MMIO_IFSCTL_BIT3		0x0008	/* Set by the AC initvals, cleared by the stock driver */
-#define B43_MMIO_IFSTBL			0x69C	/* Table indexed by IFSCTL bits 13:12 (name ours) */
+#define B43_MMIO_IFSAIFSN		0x69C	/* AIFSN of the entry IFSCTL bits 13:12 select */
 #define B43_MMIO_UNK_3DC		0x3DC	/* AC: 10,000,000 from the stock driver, purpose unknown */
 #define B43_MMIO_IFSSTAT		0x690
 #define B43_MMIO_IFSMEDBUSYCTL		0x692
@@ -182,6 +182,8 @@
 #define  B43_MMIO_IFSCTL_USE_EDCF	0x0004
 #define B43_MMIO_IFSCTL1		0x69E	/* Interframe space control 1 */
 #define  B43_MMIO_IFSCTL1_EDCRS		0x0008	/* Energy-detect CRS */
+#define  B43_MMIO_IFSCTL1_EDCRS_20L	0x0010	/* ... on the lower 20 MHz */
+#define  B43_MMIO_IFSCTL1_EDCRS_40	0x0020	/* ... on the 40 MHz */
 #define B43_MMIO_POWERUP_DELAY		0x6A8
 #define B43_MMIO_BTCOEX_CTL		0x6B4 /* Bluetooth Coexistence Control */
 #define B43_MMIO_BTCOEX_STAT		0x6B6 /* Bluetooth Coexistence Status */
@@ -307,6 +309,7 @@ enum {
 #define B43_SHM_SH_JSSI0		0x0088	/* Measure JSSI 0 */
 #define B43_SHM_SH_JSSI1		0x008A	/* Measure JSSI 1 */
 #define B43_SHM_SH_JSSIAUX		0x008C	/* Measure JSSI AUX */
+#define B43_SHM_SH_LCNPHYREGS_PTR	0x008E	/* SSLPN/LCN/LCN40 PHY block, in words (M_SSLPNPHYREGS_PTR) */
 #define B43_SHM_SH_NOISEPWR		0x0308	/* N-PHY noise power per core */
 /* SHM_SHARED microcode statistics */
 #define B43_SHM_SH_TXALLFRM		0x00E0	/* Frames transmitted */
@@ -580,6 +583,9 @@ enum {
 #define B43_PSM_HDR_MAC_PHY_RESET	0x00000001
 #define B43_PSM_HDR_MAC_PHY_CLOCK_EN	0x00000002
 #define B43_PSM_HDR_MAC_PHY_FORCE_CLK	0x00000004
+
+/* B43_MMIO_PSM_CORECTLSTS bits */
+#define B43_PSM_CORECTLSTS_PHY_PLL_REQ	0x0020	/* As wl's on the BCM43142 */
 
 /* See BCMN_CLKCTLST_EXTRESREQ and BCMN_CLKCTLST_EXTRESST */
 #define B43_BCMA_CLKCTLST_80211_PLL_REQ	0x00000100
@@ -1276,11 +1282,12 @@ static inline struct b43_wldev *dev_to_b43_wldev(struct device *dev)
 	return ssbn_get_drvdata(ssbn_dev);
 }
 
-/* A pre-AC core b43 runs with HT: an N-PHY one of b43_nphy_ht_cores[], or
- * an HT-PHY. */
+/* A pre-AC core b43 runs with HT: an N-PHY one of b43_nphy_ht_cores[], an
+ * HT-PHY or an LCN40-PHY. */
 static inline bool b43_ht_core(struct b43_wldev *dev)
 {
-	return dev->phy.nphy_ht || dev->phy.type == B43_PHYTYPE_HT;
+	return dev->phy.nphy_ht || dev->phy.type == B43_PHYTYPE_HT ||
+	       dev->phy.type == B43_PHYTYPE_LCN40;
 }
 
 /* HT on a pre-AC core, as b43_setup_bands() declared it to mac80211. */

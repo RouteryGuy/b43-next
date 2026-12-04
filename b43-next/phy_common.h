@@ -228,6 +228,7 @@ struct b43_phy_n;
 struct b43_phy_lp;
 struct b43_phy_ht;
 struct b43_phy_lcn;
+struct b43_phy_lcn40;
 
 struct b43_phy {
 	/* IOCTL PHY bandwidth bits, 0 until b43_phy_bw_clk_set(). */
@@ -254,6 +255,8 @@ struct b43_phy {
 		struct b43_phy_ht *ht;
 		/* LCN-PHY specific information */
 		struct b43_phy_lcn *lcn;
+		/* LCN40-PHY specific information */
+		struct b43_phy_lcn40 *lcn40;
 		/* AC-PHY specific information */
 		struct b43_phy_ac *ac;
 	};
@@ -405,6 +408,34 @@ void b43_radio_maskset(struct b43_wldev *dev, u16 offset, u16 mask, u16 set);
 bool b43_radio_wait_value(struct b43_wldev *dev, u16 offset, u16 mask,
 			  u16 value, int delay, int timeout);
 
+/*
+ * A read whose value nobody uses, a potential logic error: the log puts
+ * address and value where they can be compared with the captured ones.
+ * Compiled out when B43_DEBUG is 0. `dev` is evaluated more than once.
+ */
+#define b43_phy_read_log(dev, reg) ({					\
+	u16 __r = (reg), __v = b43_phy_read((dev), __r);		\
+	if (B43_DEBUG)							\
+		b43info((dev)->wl, "phy   rd 0x%04x = 0x%04x\n",		\
+		       __r, __v);					\
+	__v;								\
+})
+#define b43_radio_read_log(dev, reg) ({					\
+	u16 __r = (reg), __v = b43_radio_read((dev), __r);		\
+	if (B43_DEBUG)							\
+		b43info((dev)->wl, "radio rd 0x%04x = 0x%04x\n",		\
+		       __r, __v);					\
+	__v;								\
+})
+#define b43_shm_read16_log(dev, routing, offset) ({			\
+	u16 __o = (offset);						\
+	u16 __v = b43_shm_read16((dev), (routing), __o);		\
+	if (B43_DEBUG)							\
+		b43info((dev)->wl, "shm   rd 0x%04x = 0x%04x\n",		\
+		       __o, __v);					\
+	__v;								\
+})
+
 /**
  * b43_radio_lock - Lock firmware radio register access
  */
@@ -486,7 +517,7 @@ void b43_phyop_switch_analog_generic(struct b43_wldev *dev, bool on);
 
 bool b43_is_40mhz(struct b43_wldev *dev);
 unsigned int b43_phy_center_channel(struct b43_wldev *dev);
-void b43_phy_ht_width(struct b43_wldev *dev);
+void b43_phy_bw_reset(struct b43_wldev *dev);
 
 bool b43_phy_force_clock(struct b43_wldev *dev, bool force);
 void b43_phy_bw_clk_set(struct b43_wldev *dev, u32 bits);

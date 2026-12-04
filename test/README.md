@@ -18,7 +18,9 @@ replaces the other.
 **`phy_ht/`** compiles the HT-PHY files and compares the TX power control
 init with the R6400 v1's `wl-mmio-trap` captures; see `phy_ht/README.md`.
 **`phy_lcn/`** does the same for the LCN-PHY against the BCM4313 attach
-capture of the Compaq CQ57; see `phy_lcn/README.md`.
+capture of the Compaq CQ57; see `phy_lcn/README.md`. **`phy_lcn40/`**, on
+its bus, for the LCN40-PHY against the HP 2230's BCM43142; see
+`phy_lcn40/README.md`.
 
 Three smaller ones check one piece each: **`radar/`** replays recorded and
 synthetic radar FIFO reads through `b43-next/radar_ac.c`, **`sprom/`**
@@ -40,7 +42,7 @@ the Python tools find them, from the environment or next to this repository:
 |---|---|---|
 | `TRACES` | `../b43-next-traces` | the captures, one directory per board |
 | `TRACE_TOOLS` | `../b43-next-trace-tools` | the capture decoders, the `b43trace` package under `src/` |
-| `B43_TOOLS` | `../b43-tools` | b43-tools, for the virtual chip |
+| `B43_TOOLS` | `../b43-tools` | b43-tools at branch `vchip`, for the virtual chip and pmap |
 
 `linked.sh` checks out, blobless and sparse, the parts of them a suite reads
 in those places, from `https://github.com/aleferri` (`LINKED_URL`);

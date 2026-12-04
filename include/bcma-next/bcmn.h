@@ -89,6 +89,7 @@ struct bcmn_host_ops {
 
 /* Core-ID values. */
 #define BCMN_CORE_OOB_ROUTER		0x367	/* Out of band */
+#define BCMN_CORE_PL368			0x368	/* ARM NIC-301 device management */
 #define BCMN_CORE_4706_CHIPCOMMON	0x500
 #define BCMN_CORE_NS_PCIEG2		0x501
 #define BCMN_CORE_NS_DMA		0x502

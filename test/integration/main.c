@@ -340,6 +340,44 @@ static void test_cac_end(void)
 }
 
 /*
+ * B43_SCAN=CH,CH,...: a station's software scan as mac80211 makes it, a
+ * switch to each channel in turn, on 20 MHz without HT, then back to the
+ * channel it started on
+ */
+static void test_scan(void)
+{
+	const char *list = b43_test_env("B43_SCAN");
+	struct cfg80211_chan_def def = b43_test_hw->conf.chandef;
+	struct ieee80211_supported_band *sb;
+	int ch, i;
+
+	if (!list || !*list)
+		return;
+	sb = b43_test_hw->wiphy->bands[def.chan->band];
+	b43_test_hw_ops->sw_scan_start(b43_test_hw, test_vif, test_vif->addr);
+	while (*list) {
+		for (ch = 0; *list >= '0' && *list <= '9'; list++)
+			ch = ch * 10 + *list - '0';
+		if (*list)
+			list++;
+		for (i = 0; i < sb->n_channels; i++)
+			if (sb->channels[i].hw_value == ch)
+				break;
+		if (i == sb->n_channels) {
+			b43_trace_note("B43_SCAN: no channel %d\n", ch);
+			continue;
+		}
+		b43_test_hw->conf.chandef.chan = &sb->channels[i];
+		b43_test_hw->conf.chandef.width = NL80211_CHAN_WIDTH_20_NOHT;
+		b43_test_hw->conf.chandef.center_freq1 = sb->channels[i].center_freq;
+		test_config(IEEE80211_CONF_CHANGE_CHANNEL);
+	}
+	b43_test_hw->conf.chandef = def;
+	test_config(IEEE80211_CONF_CHANGE_CHANNEL);
+	b43_test_hw_ops->sw_scan_complete(b43_test_hw, test_vif);
+}
+
+/*
  * The environment after the bring-up, from the capture's timeline. The
  * driver's clock is the jiffies, which here advance only when the timeline
  * says so: each event's instant is carried into jiffies and before the event
@@ -486,6 +524,8 @@ int main(void)
 				test_cac_start();
 			else if (test_vif->type == NL80211_IFTYPE_AP)
 				test_start_ap();
+			else
+				test_scan();
 			test_environment(cac);
 			b43_test_hw_ops->remove_interface(b43_test_hw, test_vif);
 			if (b43_test_hw_ops->stop)

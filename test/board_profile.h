@@ -660,6 +660,18 @@ static const struct board_profile PROFILE_CQ57 = {
 	.host_core = 0x820, .sta = true, .srom = true,
 };
 
+/*
+ * The HP 2230's BCM43142, `wl revinfo`: chip rev 1, corerev 33, an LCN40-PHY
+ * rev 3 with the radio 2065 rev 0, behind a PCIe core of the first
+ * generation; a station. bcma reads its SROM (rev 10) off the chip.
+ */
+static const struct board_profile PROFILE_HP2230 = {
+	.name = "hp2230", .chip_id = 0xa886, .chip_rev = 0x1,
+	.pci_device = 0x4365, .radio_ver = 0x2065, .radio_rev = 0,
+	.phy_rev = 3, .core_rev = 33, .phy_type = 0x0a,
+	.host_core = 0x820, .sta = true, .srom = true,
+};
+
 /* One-shot mock storage. Lives for the whole run. */
 /* The profile by name, as the two suites pass it (argv or B43_BOARD). */
 static inline const struct board_profile *board_profile_lookup(const char *name)
@@ -682,6 +694,8 @@ static inline const struct board_profile *board_profile_lookup(const char *name)
 		return &PROFILE_R6400V1;
 	if (name && !strcmp(name, "cq57"))
 		return &PROFILE_CQ57;
+	if (name && !strcmp(name, "hp2230"))
+		return &PROFILE_HP2230;
 	return &PROFILE_D6220;
 }
 

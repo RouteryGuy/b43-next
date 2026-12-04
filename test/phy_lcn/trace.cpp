@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * User side of the LCN-PHY harness, ../phy_n/trace.cpp on the LCN-PHY's table
- * port. It turns the driver's MMIO, agent and ChipCommon accesses into the
- * ops mmio2ops.py prints, serves every read from the capture's own reads,
- * and compares the flow's ops with the capture's, op by op.
+ * User side of the LCN-PHY harness and of ../phy_lcn40's, ../phy_n/trace.cpp
+ * on their table port. It turns the driver's MMIO, agent and ChipCommon
+ * accesses into the ops mmio2ops.py prints, serves every read from the
+ * capture's own reads, and compares the flow's ops with the capture's, op by
+ * op.
  *
  *   lcn-trace FLOW OPS FIRST LAST [-v]
  *   lcn-trace FLOW OPS FIRST LAST -o TRACE
  *
  * OPS is mmio2ops.py output, FIRST and LAST the #numbers of the window.
+ * LCN_PRIME=FLOW:FIRST:LAST runs that flow on its own window first and
+ * discards its ops, so that the flow starts from the driver's state after it.
  * With -o the flow's ops go to TRACE, for ../unit/cmp_skip.py --bus, and
  * the reads it took from the window are summed up on stderr.
  */
@@ -172,6 +175,18 @@ unsigned short lcn_mmio_read16(unsigned short offset)
 	}
 }
 
+static void phy_write(unsigned short value)
+{
+	char key[24];
+
+	phy_data("PHY.WR", phy_last == 'W', value);
+	phy_last = 'W';
+	if (!tbl_key(&b43_tbl, phy_addr, key, sizeof(key)))
+		snprintf(key, sizeof(key), "PHY %04x", phy_addr);
+	store(key, value);
+	tbl_after(&b43_tbl, phy_addr, value, 1);
+}
+
 void lcn_mmio_write16(unsigned short offset, unsigned short value)
 {
 	char key[24];
@@ -182,12 +197,7 @@ void lcn_mmio_write16(unsigned short offset, unsigned short value)
 		phy_last = 0;
 		return;
 	case PHY_DATA:
-		phy_data("PHY.WR", phy_last == 'W', value);
-		phy_last = 'W';
-		if (!tbl_key(&b43_tbl, phy_addr, key, sizeof(key)))
-			snprintf(key, sizeof(key), "PHY %04x", phy_addr);
-		store(key, value);
-		tbl_after(&b43_tbl, phy_addr, value, 1);
+		phy_write(value);
 		return;
 	case RADIO_CTL:
 		radio_addr = value;
@@ -220,6 +230,13 @@ void lcn_mmio_write32(unsigned short offset, unsigned int value)
 {
 	char key[24];
 
+	/* The LCN40-PHY's write: the address and the data in one access */
+	if (offset == PHY_CTL) {
+		phy_addr = value & 0xffff;
+		phy_last = 0;
+		phy_write(value >> 16);
+		return;
+	}
 	if (offset == 0x120 && nout < MAX_OPS)
 		snprintf(out[nout++].text, LINE, "MAC.MCTRL val=0x%08x", value);
 	else if (offset != 0x120)
@@ -312,7 +329,7 @@ void lcn_core(const char *fn)
 		core_calls[i].n++;
 }
 
-long lcn_nvram(const char *name, long dflt)
+long lcn_nvram_at(const char *name, int i, long dflt)
 {
 	char line[256];
 	size_t n = strlen(name);
@@ -327,13 +344,21 @@ long lcn_nvram(const char *name, long dflt)
 			p = strchr(line, ':');
 		p = p ? p + 1 : line;
 		if (!strncmp(p, name, n) && p[n] == '=') {
-			v = strtol(p + n + 1, NULL, 0);
+			for (p += n + 1; p && i; i--)
+				p = strchr(p, ',') ? strchr(p, ',') + 1 : NULL;
+			if (p)
+				v = strtol(p, NULL, 0);
 			break;
 		}
 	}
 	if (f)
 		fclose(f);
 	return v;
+}
+
+long lcn_nvram(const char *name, long dflt)
+{
+	return lcn_nvram_at(name, 0, dflt);
 }
 
 /*
@@ -429,6 +454,31 @@ static int load(const char *path, long first, long last)
 	return 0;
 }
 
+/* LCN_PRIME's run: what it leaves is the driver's state and the cells */
+static int prime(const char *path)
+{
+	const char *spec = getenv("LCN_PRIME");
+	char flow[32];
+	long first, last;
+
+	if (!spec)
+		return 0;
+	if (sscanf(spec, "%31[^:]:%ld:%ld", flow, &first, &last) != 3) {
+		fprintf(stderr, "LCN_PRIME: FLOW:FIRST:LAST\n");
+		return -1;
+	}
+	if (load(path, first, last))
+		return -1;
+	if (lcn_run_flow(flow)) {
+		fprintf(stderr, "unknown flow %s\n", flow);
+		return -1;
+	}
+	queues.clear();
+	memset(core_calls, 0, sizeof(core_calls));
+	nref = nout = nlog = exhausted = ncore = 0;
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
 	int i, verbose = argc > 5 && !strcmp(argv[5], "-v");
@@ -441,6 +491,8 @@ int main(int argc, char **argv)
 		return 2;
 	}
 	nvram_path = getenv("LCN_NVRAM");
+	if (prime(argv[2]))
+		return 2;
 	if (load(argv[2], atol(argv[3]), atol(argv[4])))
 		return 2;
 	if (lcn_run_flow(argv[1])) {

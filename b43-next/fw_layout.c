@@ -113,6 +113,27 @@ static const struct b43_fw_range b43_fw_revs_ucode30_mimo[] = {
 			 .edcrs = true } },
 };
 
+/*
+ * dfq_valid: wl 6.30 writes it on the BCM43142 after the initvals
+ * (mmio-attach); without it 832.127 leaves the TX FIFOs alone on b43-tools'
+ * virtual chip.
+ */
+static const struct b43_fw_range b43_fw_revs_ucode33_lcn40[] = {
+	{ 0, 350, { B43_FW_PRE_AC, .hdr = &b43_hdr_351,
+		      .deprecated = true } },
+	{ 351, 409, { B43_FW_PRE_AC, .hdr = &b43_hdr_351,
+		      .new_kidx_api = true, .deprecated = true } },
+	{ 410, 507, { B43_FW_PRE_AC, .hdr = &b43_hdr_410,
+		      .new_kidx_api = true } },
+	{ 508, 597, { B43_FW_PRE_AC, .hdr = &b43_hdr_410,
+		      .new_kidx_api = true, .g_chanid_number = true } },
+	{ 598, 831, { B43_FW_PRE_AC, .hdr = &b43_hdr_598,
+		      .new_kidx_api = true, .g_chanid_number = true } },
+	{ 832, 0xffff, { B43_FW_PRE_AC, .hdr = &b43_hdr_598,
+			 .new_kidx_api = true, .g_chanid_number = true,
+			 .dfq_valid = true } },
+};
+
 #define B43_FW_AC					\
 	.hdr		= &b43_ac_hdr_784,		\
 	.keyidxblock	= B43_SHM_SH_KEYIDXBLOCK_AC,	\
@@ -165,7 +186,7 @@ B43_FW_FAMILY(ucode25_mimo, b43_fw_revs_pre_ac);
 B43_FW_FAMILY(ucode26_mimo, b43_fw_revs_pre_ac);
 B43_FW_FAMILY(ucode29_mimo, b43_fw_revs_pre_ac);
 B43_FW_FAMILY(ucode30_mimo, b43_fw_revs_ucode30_mimo);
-B43_FW_FAMILY(ucode33_lcn40, b43_fw_revs_pre_ac);
+B43_FW_FAMILY(ucode33_lcn40, b43_fw_revs_ucode33_lcn40);
 /* No capture covers ucode40: its layout is not known to be the AC one. */
 B43_FW_FAMILY(ucode40, b43_fw_revs_pre_ac);
 B43_FW_FAMILY(ucode42, b43_fw_revs_ucode42);

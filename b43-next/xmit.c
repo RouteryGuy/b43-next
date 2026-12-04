@@ -128,6 +128,18 @@ static unsigned int b43_cck_rate_idx(u8 rate)
 	return 0;
 }
 
+/*
+ * brcmsmac's LCN-PHY RSSI: the JSSI of PHY RX status 1 plus the offset of
+ * the gain index in bits 10-15 of status 2; the indices past the table are
+ * 0, as its last ones. The LCN-PHY's microcode (832.110) takes the same two
+ * fields for its own samples; the LCN40-PHY's (832.127, 986.137) leaves them
+ * in the RX header as the PHY gives them.
+ */
+static const s8 b43_lcn_rssi_gain_offset[] = {
+	8, 8, 8, 8, 8, 8, 8, 9, 10, 8, 8, 7, 7, 1, 2, 2, 2, 2, 2,
+	2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 0, 0, 0, 0,
+};
+
 /* Extract the bitrate index out of a CCK PLCP header. */
 static int b43_plcp_get_bitrate_idx_cck(struct b43_plcp_hdr6 *plcp)
 {
@@ -595,7 +607,9 @@ static u16 b43_generate_tx_phy_ctl1(struct b43_wldev *dev,
 
 	switch (r->enc) {
 	case B43_TX_CCK:
-		/* The LP-PHY's CCK rates add their index, as upstream b43. */
+		/* The LP-PHY's CCK rates add their index, as upstream b43; wl
+		 * gives the LCN40-PHY's the bandwidth alone.
+		 */
 		if (phy->type == B43_PHYTYPE_LP)
 			control |= b43_cck_rate_idx(r->rate);
 		return control;
@@ -1187,7 +1201,8 @@ static int b43_generate_txhdr_fw4(struct b43_wldev *dev,
 	u16 phy_ctl = 0;
 	bool fill_phy_ctl1 = (phy->type == B43_PHYTYPE_LP ||
 			      phy->type == B43_PHYTYPE_N ||
-			      phy->type == B43_PHYTYPE_HT);
+			      phy->type == B43_PHYTYPE_HT ||
+			      phy->type == B43_PHYTYPE_LCN40);
 	u8 extra_ft = 0;
 	struct b43_txhdr_ctl c;
 
@@ -1977,11 +1992,15 @@ void b43_rx(struct b43_wldev *dev, struct sk_buff *skb, const void *_rxhdr)
 	chanstat = get_unaligned_le16(b43_rxhdr_at(rxhdr, fh->rx_channel));
 
 	/* The channel field of the older microcode is (cookie << 3) | phytype,
-	 * and three bits cannot carry B43_PHYTYPE_AC. What the AC microcode
-	 * puts there is not known, so on AC the PHY type comes from the device
-	 * and the band from the channel the radio is tuned to. */
-	if (dev->phy.type == B43_PHYTYPE_AC) {
-		phytype = B43_PHYTYPE_AC;
+	 * phytype the low three bits of the PHY type it reads from PHY
+	 * register 0 (832.110, 832.127, 928.10006): the LCN-PHY's 8 comes as
+	 * A, the LCN40-PHY's 0x0a as G. What the AC microcode puts there is
+	 * not known. On these the PHY type comes from the device and the band
+	 * from the channel the radio is tuned to. */
+	if (dev->phy.type == B43_PHYTYPE_AC ||
+	    dev->phy.type == B43_PHYTYPE_LCN ||
+	    dev->phy.type == B43_PHYTYPE_LCN40) {
+		phytype = dev->phy.type;
 		rx_5ghz = b43_current_band(dev->wl) == NL80211_BAND_5GHZ;
 	} else {
 		phytype = chanstat & B43_RX_CHAN_PHYTYPE;
@@ -2132,6 +2151,22 @@ void b43_rx(struct b43_wldev *dev, struct sk_buff *skb, const void *_rxhdr)
 			status.chain_signal[1] = rxhdr->power1;
 		}
 		break;
+	case B43_PHYTYPE_LCN:
+	case B43_PHYTYPE_LCN40: {
+		u8 gidx = le16_to_cpu(rxhdr->phy_status2) >> 10;
+		int rssi = (s8)rxhdr->jssi;
+
+		if (!(macstat & B43_RX_MAC_RXST_VALID)) {
+			status.flag |= RX_FLAG_NO_SIGNAL_VAL;
+			break;
+		}
+		if (gidx < ARRAY_SIZE(b43_lcn_rssi_gain_offset))
+			rssi += b43_lcn_rssi_gain_offset[gidx];
+		if (rssi > -46 && gidx > 18)
+			rssi += 7;
+		status.signal = rssi + 2;
+		break;
+	}
 	case B43_PHYTYPE_B:
 	case B43_PHYTYPE_G:
 	case B43_PHYTYPE_LP:
@@ -2219,6 +2254,8 @@ void b43_rx(struct b43_wldev *dev, struct sk_buff *skb, const void *_rxhdr)
 				       dev->phy.chandef->center_freq1;
 		break;
 	case B43_PHYTYPE_AC:
+	case B43_PHYTYPE_LCN:
+	case B43_PHYTYPE_LCN40:
 		status.band = b43_current_band(dev->wl);
 		status.freq = dev->wl->hw->conf.chandef.chan->center_freq;
 		break;
@@ -2283,6 +2320,9 @@ void b43_handle_txstatus(struct b43_wldev *dev,
 	    status->supp_reason != B43_TXST_SUPP_FLUSH)
 		b43warn(dev->wl, "TX suppressed: reason %u, cookie 0x%04x, status %08x\n",
 			status->supp_reason, status->cookie, status->raw[0]);
+	if (status->phy_stat)
+		b43warn(dev->wl, "PHY TX error 0x%04x, cookie 0x%04x, seq 0x%04x\n",
+			status->phy_stat, status->cookie, status->seq);
 	if (dev->phy.nphy_ht) {
 		/* Every transmission without an ACK; the microcode counts
 		 * RTS frames (b43_macstat_update()). */

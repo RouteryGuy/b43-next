@@ -21,11 +21,18 @@ struct bcmn_device_id_name {
 	const char *name;
 };
 
+/*
+ * PL368 is ARM's part number in the PrimeCell IDs of the interconnect's
+ * agents, "NIC-301 Interconnect Device Management (PL368)": George
+ * Kashperko on the BCM4716, linux-arm-kernel, 15 April 2011. The BCM43142
+ * lists one as a component of its own, the agent of a 16 MB window.
+ */
 static const struct bcmn_device_id_name bcmn_arm_device_names[] = {
 	{ BCMN_CORE_4706_MAC_GBIT_COMMON, "BCM4706 GBit MAC Common" },
 	{ BCMN_CORE_ARM_1176, "ARM 1176" },
 	{ BCMN_CORE_ARM_7TDMI, "ARM 7TDMI" },
 	{ BCMN_CORE_ARM_CM3, "ARM CM3" },
+	{ BCMN_CORE_PL368, "PL368 Agent" },
 };
 
 static const struct bcmn_device_id_name bcmn_bcm_device_names[] = {
