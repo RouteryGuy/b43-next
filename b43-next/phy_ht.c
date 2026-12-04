@@ -1232,8 +1232,8 @@ static void b43_phy_ht_lna_setup_early(struct b43_wldev *dev,
 
 /*
  * The rest, after table 8. With the external LNA the LNA1 gains and 0x411
- * follow elna2g; wl takes it as signed, and from -6 down its second gain
- * is no longer 2.
+ * follow elna2g, signed: the first gain 8 + 2 * elna2g, the second 0, 2
+ * below 0 and 1 once the first is negative (wl on the QEMU board, -16 to 15).
  */
 static void b43_phy_ht_lna_setup_late(struct b43_wldev *dev,
 				      enum b43_phy_ht_lna type)
@@ -1242,7 +1242,7 @@ static void b43_phy_ht_lna_setup_late(struct b43_wldev *dev,
 	const u8 *lna = b43_phy_ht_lna_tbl;
 	u8 crsmin = dev->phy.ht->crsmin_base;
 	s8 elna = sprom->elna2g;
-	int c;
+	int c, gain;
 
 	b43_phy_maskset(dev, 0x283, 0xff00, crsmin);
 	b43_phy_maskset(dev, 0x280, 0xff00, crsmin);
@@ -1263,9 +1263,11 @@ static void b43_phy_ht_lna_setup_late(struct b43_wldev *dev,
 		return;
 	b43_phy_ht_lna_write(dev, 0x11,
 			     (elna < 0 ? 0 : clamp(5 - elna, 0, 4)) << 8 | 0x14);
+	gain = 8 + 2 * elna;
 	for (c = 0; c < 3; c++)
 		b43_httab_write_few(dev, B43_HTTAB16(lna[c], 0), 2,
-				    (u16)(8 + 2 * elna) & 0xff, elna < 0 ? 2 : 0);
+				    (u16)gain & 0xff,
+				    gain < 0 ? 1 : elna < 0 ? 2 : 0);
 }
 
 /*
