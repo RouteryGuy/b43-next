@@ -21,28 +21,58 @@ endif
 
 ssbn-opts := SPROM BLOCKIO PCIHOST B43_PCI_BRIDGE DRIVER_PCICORE
 bcmn-opts := HOST_PCI DRIVER_PCI BLOCKIO
+
+# The PHY families each bus carries, as b43's Kconfig has them.
+b43n-on-SSB	:= g n lp
+b43n-on-BCMA	:= n ht lcn lcn40 ac
+b43n-phys-all	:= $(sort $(b43n-on-SSB) $(b43n-on-BCMA))
+
+# B43_NEXT_PHYS: the PHY families to build, separated by spaces or commas.
+# The default leaves the LCN-PHY out, as its init is not wl's yet.
+ifeq ($(origin B43_NEXT_PHYS),undefined)
+b43n-phys := g n lp ht lcn40 ac
+else
+b43n-phys := $(sort $(shell echo '$(subst $(comma), ,$(B43_NEXT_PHYS))' | tr A-Z a-z))
+endif
+
 # B43_NEXT_KERNEL_BUS=y: the driver alone, on the kernel's bcma and ssb (kbus/
 # maps the bcma-next and ssb-next names), for the buses the kernel has.
 ifeq ($(B43_NEXT_KERNEL_BUS),y)
 b43n-opts := PCI_AUTOSELECT KERNEL_BUS
-ifneq ($(CONFIG_SSB),)
-b43n-opts += SSB
-endif
-ifneq ($(CONFIG_BCMA),)
-b43n-opts += BCMA
-endif
+b43n-buses := $(if $(CONFIG_SSB),SSB) $(if $(CONFIG_BCMA),BCMA)
 else
-b43n-opts := SSB BCMA PCI_AUTOSELECT
-endif
-b43n-opts += PHY_G PHY_N PHY_LP PHY_HT PHY_LCN40 PHY_AC
-# The LP-PHY is on SSB only (as b43's B43_PHY_LP depends on B43_SSB).
-ifeq ($(filter SSB,$(b43n-opts)),)
-b43n-opts := $(filter-out PHY_LP,$(b43n-opts))
+b43n-opts := PCI_AUTOSELECT
+b43n-buses := SSB BCMA
 endif
 
+# A family is built if one of its buses is there; with the default list the
+# others are left out, a list given by hand has to be built whole.
+b43n-phys-built := $(filter $(foreach b,$(b43n-buses),$(b43n-on-$(b))),$(b43n-phys))
+ifneq ($(CONFIG_MODULES),)
+ifneq ($(filter-out $(b43n-phys-all),$(b43n-phys)),)
+$(error b43-next: B43_NEXT_PHYS: no PHY family '$(filter-out $(b43n-phys-all),$(b43n-phys))', the families are: $(b43n-phys-all))
+endif
+ifneq ($(origin B43_NEXT_PHYS),undefined)
+ifneq ($(filter-out $(b43n-phys-built),$(b43n-phys)),)
+$(error b43-next: B43_NEXT_PHYS: '$(filter-out $(b43n-phys-built),$(b43n-phys))' on a bus the kernel does not have)
+endif
+endif
+ifeq ($(b43n-phys-built),)
+$(error b43-next: no PHY family to build)
+endif
+endif
+
+# The buses built are those of the families built.
+b43n-buses := $(foreach b,$(b43n-buses),$(if $(filter $(b43n-on-$(b)),$(b43n-phys-built)),$(b)))
+b43n-opts += $(b43n-buses) \
+	     $(addprefix PHY_,$(shell echo $(b43n-phys-built) | tr a-z A-Z))
+
+# b43's SDIO cores are on SSB.
 ifneq ($(CONFIG_MMC),)
+ifneq ($(filter SSB,$(b43n-buses)),)
 ssbn-opts += SDIOHOST
 b43n-opts += SDIO
+endif
 endif
 ifneq ($(CONFIG_BMIPS_GENERIC),)
 ifneq ($(CONFIG_OF),)
@@ -100,19 +130,23 @@ endif
 obj-m += b43-next.o
 
 ifneq ($(B43_NEXT_KERNEL_BUS),y)
-b43-next-y := $(addprefix ssb-next/, \
+ifeq ($(CONFIG_B43_NEXT_SSB),y)
+b43-next-y += $(addprefix ssb-next/, \
 	main.o scan.o sprom.o driver_chipcommon.o driver_chipcommon_pmu.o)
 b43-next-$(CONFIG_SSBN_PCIHOST) += ssb-next/pci.o ssb-next/pcihost_wrapper.o
 b43-next-$(CONFIG_SSBN_SDIOHOST) += ssb-next/sdio.o
 b43-next-$(CONFIG_SSBN_DRIVER_PCICORE) += ssb-next/driver_pcicore.o
 b43-next-$(CONFIG_SSBN_B43_PCI_BRIDGE) += ssb-next/b43_pci_bridge.o
+endif
 
+ifeq ($(CONFIG_B43_NEXT_BCMA),y)
 b43-next-y += $(addprefix bcma-next/, \
 	main.o scan.o core.o sprom.o \
 	driver_chipcommon.o driver_chipcommon_pmu.o driver_chipcommon_b.o)
 b43-next-$(CONFIG_BCMN_DRIVER_PCI) += bcma-next/driver_pci.o bcma-next/driver_pcie2.o
 b43-next-$(CONFIG_BCMN_HOST_PCI) += bcma-next/host_pci.o
 b43-next-$(CONFIG_BCMN_HOST_SOC_BCM6362) += bcma-next/host_soc_bcm6362.o
+endif
 
 b43-next-$(CONFIG_BCM47XX_NVRAM) += nvram/bcm47xx_sprom.o
 endif

@@ -17,7 +17,15 @@ make                       # against the running kernel
 make KVER=6.18.0-1         # or another installed one
 make KSRC=/path/to/build   # or a tree prepared with modules_prepare
 make BUILD=/tmp/b43        # objects there rather than in build/; BUILD= in place
+make B43_NEXT_PHYS=g,ac    # only the G-PHY and the AC-PHY
 ```
+
+`B43_NEXT_PHYS` lists the PHY families to build, separated by commas or
+spaces: `g`, `lp`, `n`, `ht`, `lcn`, `lcn40`, `ac`. By default all of them
+but `lcn` (see [`docs/driver-status.md`](docs/driver-status.md)). The buses
+follow: `g` and `lp` are on SSB, `ht`, `lcn`, `lcn40` and `ac` on BCMA, `n`
+on both, and ssb-next or bcma-next is left out when no family built is on
+it. So `B43_NEXT_PHYS=ac` or `lp` builds one bus, `lcn40,n` or `ht,n` both.
 
 The kernel must be 6.18 or later and have PCI, mac80211 and the CORDIC
 library; MMC adds the SDIO host, MAC80211_LEDS with LEDS_CLASS the LEDs,
@@ -34,7 +42,8 @@ channels (tested on the RT-AC66U B1 only, not a certified detector).
 `B43_NEXT_KERNEL_BUS=y` builds the driver alone, on the kernel's bcma and
 ssb instead of its own copies (bcma-next, ssb-next), for the buses the
 kernel has: the cores then come from the kernel's bus, the SoC's own
-included. What the kernel's Kconfig decided for b43, ssb and bcma is
+included. The default families of a bus the kernel lacks are left out; a
+family given in `B43_NEXT_PHYS` on such a bus stops the build. What the kernel's Kconfig decided for b43, ssb and bcma is
 decided in [`Kbuild`](Kbuild).
 
 Of the 6.18 stable kernels, 6.18.33 to 6.18.38 are not supported: their
@@ -128,8 +137,8 @@ part of [`test/integration/README.md`](test/integration/README.md).
   BCM5357/5358): their bus is the kernel's, built in. They need a host in the
   two buses that binds to the kernel's core device and leaves ChipCommon,
   PMU and GPIO to the kernel, as OpenWrt's `wl_glue` does for `wl`.
-- The LCN-PHY's init as wl's: it is built, and far from it
-  (`test/phy_lcn/README.md`).
+- The LCN-PHY's init as wl's: it is far from it, and built only when
+  `B43_NEXT_PHYS` names it (`test/phy_lcn/README.md`).
 - The LCN40-PHY's TX A-MPDUs.
 - The cores of `b43legacy` (revisions 2 and 4), and the ssb PCMCIA host.
 
