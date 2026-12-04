@@ -697,6 +697,7 @@
 
 /* Values for boardflags2_hi read from SPROM */
 #define SSBN_BFL2_HI_ANAPACTRL_2G	0x0010	/* 2.4 GHz PAs controlled by analog lines (0x00100000) */
+#define SSBN_BFL2_HI_ANAPACTRL_5G	0x0020	/* 5 GHz PAs controlled by analog lines (0x00200000) */
 
 /* Values for SSBN_SPROM1_BINF_CCODE */
 enum {

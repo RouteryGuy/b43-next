@@ -734,38 +734,6 @@ static bool b43_phy_ht_tssipos(struct b43_wldev *dev)
 	return sprom->fem.ghz2.tssipos;
 }
 
-/* Table 8's TSSI vmid and gain per core by the 2.4 GHz power detector
- * range, as wl writes them; any other range has 0x96 and 0 */
-static const struct {
-	u8 pdet_range;
-	u16 vmid[3];
-	u16 gain[3];
-} b43_phy_ht_tssi_aux[] = {
-	{ 5,  { 0x96, 0x5a, 0x96 }, { 0, 2, 0 } },
-	{ 9,  { 0x68, 0x70, 0x68 }, { 3, 2, 3 } },
-	{ 10, { 0x68, 0x68, 0x68 }, { 3, 3, 3 } },
-	{ 13, { 0x32, 0x32, 0x32 }, { 0, 0, 0 } },
-};
-
-static void b43_phy_ht_tssi_aux_write(struct b43_wldev *dev)
-{
-	static const u16 vmid_any[3] = { 0x96, 0x96, 0x96 }, gain_any[3];
-	u8 range = dev->dev->bus_sprom->fem.ghz2.pdet_range;
-	const u16 *vmid = vmid_any, *gain = gain_any;
-	int i, c;
-
-	for (i = 0; i < ARRAY_SIZE(b43_phy_ht_tssi_aux); i++) {
-		if (b43_phy_ht_tssi_aux[i].pdet_range == range) {
-			vmid = b43_phy_ht_tssi_aux[i].vmid;
-			gain = b43_phy_ht_tssi_aux[i].gain;
-		}
-	}
-	for (c = 0; c < 3; c++) {
-		b43_httab_write(dev, B43_HTTAB16(8, 0x0b + c * 0x10), vmid[c]);
-		b43_httab_write(dev, B43_HTTAB16(8, 0x0f + c * 0x10), gain[c]);
-	}
-}
-
 static void b43_phy_ht_tx_power_ctl_idle_tssi(struct b43_wldev *dev)
 {
 	struct b43_phy_ht *phy_ht = dev->phy.ht;
@@ -827,6 +795,61 @@ static void b43_phy_ht_tx_power_ctl_idle_tssi(struct b43_wldev *dev)
 		b43_phy_write(dev, base[core] + 0, save_regs[core][0]);
 		b43_phy_write(dev, base[core] + 6, save_regs[core][1]);
 		b43_phy_write(dev, base[core] + 7, save_regs[core][2]);
+	}
+}
+
+/*
+ * Table 8's TSSI vmid and gain per core by the band's power detector range,
+ * as wl writes them, the first row any other range's; the 5 GHz rows from
+ * channel 36. There wl searches range 9's vmid, which b43 does not.
+ */
+struct b43_phy_ht_tssi_aux {
+	u8 pdet_range;
+	u16 vmid[3];
+	u16 gain[3];
+};
+
+static const struct b43_phy_ht_tssi_aux b43_phy_ht_tssi_aux_2g[] = {
+	{ 0,  { 0x96, 0x96, 0x96 }, { 0, 0, 0 } },
+	{ 5,  { 0x96, 0x5a, 0x96 }, { 0, 2, 0 } },
+	{ 9,  { 0x68, 0x70, 0x68 }, { 3, 2, 3 } },
+	{ 10, { 0x68, 0x68, 0x68 }, { 3, 3, 3 } },
+	{ 13, { 0x32, 0x32, 0x32 }, { 0, 0, 0 } },
+};
+
+static const struct b43_phy_ht_tssi_aux b43_phy_ht_tssi_aux_5g[] = {
+	{ 0,  { 0x91, 0x91, 0x91 }, { 0, 0, 0 } },
+	{ 5,  { 0x91, 0x15c, 0x91 }, { 0, 5, 0 } },
+	{ 6,  { 0x15, 0x15, 0x15 }, { 6, 6, 6 } },
+	{ 7,  { 0x80, 0x80, 0x80 }, { 0, 0, 0 } },
+	{ 8,  { 0x72, 0x72, 0x72 }, { 0, 0, 0 } },
+	{ 10, { 0x60, 0x60, 0x60 }, { 4, 4, 4 } },
+	{ 11, { 0x60, 0x60, 0x60 }, { 4, 4, 4 } },
+	{ 12, { 0x46, 0x46, 0x46 }, { 2, 2, 2 } },
+};
+
+static void b43_phy_ht_tssi_aux_write(struct b43_wldev *dev)
+{
+	const struct ssbn_sprom *sprom = dev->dev->bus_sprom;
+	bool ghz5 = b43_current_band(dev->wl) == NL80211_BAND_5GHZ;
+	const struct b43_phy_ht_tssi_aux *t = ghz5 ? b43_phy_ht_tssi_aux_5g :
+						     b43_phy_ht_tssi_aux_2g;
+	unsigned int n = ghz5 ? ARRAY_SIZE(b43_phy_ht_tssi_aux_5g) :
+				ARRAY_SIZE(b43_phy_ht_tssi_aux_2g);
+	u8 range = ghz5 ? sprom->fem.ghz5.pdet_range :
+			  sprom->fem.ghz2.pdet_range;
+	const u16 *vmid = t[0].vmid, *gain = t[0].gain;
+	int i, c;
+
+	for (i = 1; i < n; i++) {
+		if (t[i].pdet_range == range) {
+			vmid = t[i].vmid;
+			gain = t[i].gain;
+		}
+	}
+	for (c = 0; c < 3; c++) {
+		b43_httab_write(dev, B43_HTTAB16(8, 0x0b + c * 0x10), vmid[c]);
+		b43_httab_write(dev, B43_HTTAB16(8, 0x0f + c * 0x10), gain[c]);
 	}
 }
 
@@ -1539,9 +1562,10 @@ static int b43_phy_ht_op_init(struct b43_wldev *dev)
 	u16 tmp;
 	u16 clip_state[3];
 	bool saved_tx_pwr_ctl;
-	bool anapactrl = (dev->dev->bus_sprom->boardflags2_hi &
-			  SSBN_BFL2_HI_ANAPACTRL_2G) &&
-			 b43_current_band(dev->wl) == NL80211_BAND_2GHZ;
+	bool ghz5 = b43_current_band(dev->wl) == NL80211_BAND_5GHZ;
+	bool anapactrl = dev->dev->bus_sprom->boardflags2_hi &
+			 (ghz5 ? SSBN_BFL2_HI_ANAPACTRL_5G :
+				 SSBN_BFL2_HI_ANAPACTRL_2G);
 	int i, c;
 
 	if (dev->dev->bus_type != B43_BUS_BCMA) {
@@ -1668,15 +1692,16 @@ static int b43_phy_ht_op_init(struct b43_wldev *dev)
 	}
 
 	/*
-	 * Without the analog PA control wl 7.14 on the QEMU board and 6.30 on
-	 * the Apple card at 5 GHz leave table 7 alone and set 0x828 instead;
-	 * 6.30 there does not write 0x259 either.
+	 * Without the analog PA control of the band wl 7.14 on the QEMU board
+	 * and 6.30 on the Apple card at 5 GHz leave table 7 alone and set
+	 * 0x828 instead. 7.14 writes 0x259 at 5 GHz too, 6.30 on the Apple
+	 * card, the one b43 has run at 5 GHz, does not.
 	 */
 	if (anapactrl) {
 		b43_httab_write_few(dev, B43_HTTAB16(7, 0x10), 9, 0x4, 0x3, 0x6,
 				    0x5, 0x2, 0x1, 0x8, 0x1f, 0x1f);
 		b43_httab_write_few(dev, B43_HTTAB16(7, 0x90), 9, 0x46, 0x4, 0x2,
-				    0x2, 0x4, 0x4, 0x6, 0x1, 0x1);
+				    0x2, 0x4, 0x4, 0x6, 0x1, ghz5 ? 0x0 : 0x1);
 		for (i = 0; i < 7; i++) {
 			b43_httab_write(dev, B43_HTTAB16(7, 0x19 + i), 0x1f);
 			b43_httab_write(dev, B43_HTTAB16(7, 0x99 + i), 0x1);
@@ -1684,7 +1709,7 @@ static int b43_phy_ht_op_init(struct b43_wldev *dev)
 	} else {
 		b43_phy_set(dev, B43_PHY_EXTG(0x028), 0x7);
 	}
-	if (b43_current_band(dev->wl) == NL80211_BAND_2GHZ) {
+	if (!ghz5) {
 		b43_phy_maskset(dev, 0x259, ~0x00f0, 0x0040);
 		b43_phy_maskset(dev, 0x259, ~0x0f00, 0x0400);
 	}

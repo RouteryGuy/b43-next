@@ -12,6 +12,10 @@
 #define SSB_BFL2_HI_ANAPACTRL_2G	0x0010	/* ssb-next's ssbn_regs.h */
 #endif
 #define SSBN_BFL2_HI_ANAPACTRL_2G	SSB_BFL2_HI_ANAPACTRL_2G
+#ifndef SSB_BFL2_HI_ANAPACTRL_5G
+#define SSB_BFL2_HI_ANAPACTRL_5G	0x0020	/* ssb-next's ssbn_regs.h */
+#endif
+#define SSBN_BFL2_HI_ANAPACTRL_5G	SSB_BFL2_HI_ANAPACTRL_5G
 
 #define ssbn_block_read ssb_block_read
 #define ssbn_block_write ssb_block_write
