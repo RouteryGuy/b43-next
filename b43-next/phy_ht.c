@@ -1692,31 +1692,22 @@ static void b43_phy_ht_rate_po_update(struct b43_wldev *dev, u8 target)
 }
 
 /*
- * The target, the same for every core: brcmsmac's chain, as for the N-PHY
- * and the AC. The SROM's power per rate, capped by wl's locale, the
- * regulatory limit less the antenna gain and the user's, less brcmsmac's
- * 6 qdBm of hardware gain, at least 8 dBm. Of those powers the highest, as
- * wl (on the R6400 0x60 - 6 = 0x5a, 92 - 6 = 0x56 on ch 1 and 11): each
- * frame goes out its rate's offset under it (b43_phy_ht_rate_po_update()).
+ * The powers per rate of the cores in @coremask: brcmsmac's chain, as for
+ * the N-PHY and the AC. The SROM's power per rate, capped by wl's locale,
+ * the regulatory limit less the antenna gain and the user's, less
+ * brcmsmac's 6 qdBm of hardware gain, at least 8 dBm.
  */
-static enum b43_txpwr_result
-b43_phy_ht_op_recalc_txpower(struct b43_wldev *dev, bool ignore_tssi)
+static void b43_phy_ht_ppr(struct b43_wldev *dev, struct b43_ppr *ppr,
+			   enum b43_band band, u8 coremask)
 {
 	struct b43_phy *phy = &dev->phy;
-	struct b43_phy_ht *phy_ht = phy->ht;
 	const struct ssbn_sprom *sprom = dev->dev->bus_sprom;
 	struct ieee80211_channel *chan = phy->chandef->chan;
-	struct b43_ppr *ppr = &phy_ht->tx_pwr_ppr;
-	enum b43_band band;
-	u8 target;
-	int c;
 
-	if (!b43_ppr_band(chan, &band))
-		return B43_TXPWR_RES_DONE;
 	if (sprom->revision >= 9)
-		b43_ppr_load_sprom_r9(ppr, sprom, band, 0x7);
+		b43_ppr_load_sprom_r9(ppr, sprom, band, coremask);
 	else
-		b43_ppr_load_sprom_r8(ppr, sprom, band, 0x7, true);
+		b43_ppr_load_sprom_r8(ppr, sprom, band, coremask, true);
 	if (b43_phy_ht_locale_ceiling(chan))
 		b43_ppr_apply_max(ppr, b43_phy_ht_locale_ceiling(chan));
 	if (chan->max_power)
@@ -1726,14 +1717,39 @@ b43_phy_ht_op_recalc_txpower(struct b43_wldev *dev, bool ignore_tssi)
 		b43_ppr_apply_max(ppr, INT_TO_Q52(phy->desired_txpower));
 	b43_ppr_add(ppr, -6);
 	b43_ppr_apply_min(ppr, INT_TO_Q52(8));
-	target = b43_ppr_get_max(ppr);
-	b43_phy_ht_rate_po_update(dev, target);
+}
 
-	if (phy_ht->tx_pwr_target[0] == target)
+/*
+ * Each core's target is the highest of its powers, as wl's (on the R6400
+ * 0x60 - 6 = 0x5a, 92 - 6 = 0x56 on ch 1 and 11; a core with a lower
+ * maxp2ga gets its own lower target, the others keep theirs). Each frame
+ * goes out its rate's offset under the targets
+ * (b43_phy_ht_rate_po_update()), the same for every core.
+ */
+static enum b43_txpwr_result
+b43_phy_ht_op_recalc_txpower(struct b43_wldev *dev, bool ignore_tssi)
+{
+	struct b43_phy_ht *phy_ht = dev->phy.ht;
+	struct b43_ppr *ppr = &phy_ht->tx_pwr_ppr;
+	struct b43_ppr core_ppr;
+	enum b43_band band;
+	bool changed = false;
+	int c;
+
+	if (!b43_ppr_band(dev->phy.chandef->chan, &band))
 		return B43_TXPWR_RES_DONE;
-	for (c = 0; c < 3; c++)
+	b43_phy_ht_ppr(dev, ppr, band, 0x7);
+	b43_phy_ht_rate_po_update(dev, b43_ppr_get_max(ppr));
+
+	for (c = 0; c < 3; c++) {
+		u8 target;
+
+		b43_phy_ht_ppr(dev, &core_ppr, band, BIT(c));
+		target = b43_ppr_get_max(&core_ppr);
+		changed |= phy_ht->tx_pwr_target[c] != target;
 		phy_ht->tx_pwr_target[c] = target;
-	return B43_TXPWR_RES_NEED_ADJUST;
+	}
+	return changed ? B43_TXPWR_RES_NEED_ADJUST : B43_TXPWR_RES_DONE;
 }
 
 /*
