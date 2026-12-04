@@ -702,13 +702,6 @@ static void b43_phy_ht_tx_power_ctl(struct b43_wldev *dev, bool enable)
 	} else {
 		b43_phy_set(dev, B43_PHY_HT_TXPCTL_CMD_C1, en_bits);
 
-		if (b43_current_band(dev->wl) == NL80211_BAND_5GHZ) {
-			for (i = 0; i < 3; i++)
-				b43_phy_maskset(dev, cmd_regs[i],
-						~B43_PHY_HT_TXPCTL_CMD_C1_INIT,
-						0x32);
-		}
-
 		/* Once: a later enable leaves the index to the hardware */
 		for (i = 0; i < 3; i++) {
 			if (phy_ht->tx_pwr_idx[i] <=
@@ -867,6 +860,9 @@ static void b43_phy_ht_tssi_setup(struct b43_wldev *dev)
 
 static void b43_phy_ht_tx_power_ctl_setup(struct b43_wldev *dev)
 {
+	static const u16 cmd_regs[3] = { B43_PHY_HT_TXPCTL_CMD_C1,
+					 B43_PHY_HT_TXPCTL_CMD_C2,
+					 B43_PHY_HT_TXPCTL_CMD_C3 };
 	struct b43_phy_ht *phy_ht = dev->phy.ht;
 	struct ssbn_sprom *sprom = dev->dev->bus_sprom;
 
@@ -905,12 +901,17 @@ static void b43_phy_ht_tx_power_ctl_setup(struct b43_wldev *dev)
 	b43_phy_maskset(dev, B43_PHY_HT_TXPCTL_IDLE_TSSI, ~0x4000,
 			b43_phy_ht_tssipos(dev) ? 0x4000 : 0);
 
-	b43_phy_maskset(dev, B43_PHY_HT_TXPCTL_CMD_C1,
-			~B43_PHY_HT_TXPCTL_CMD_C1_INIT, 0x19);
-	b43_phy_maskset(dev, B43_PHY_HT_TXPCTL_CMD_C2,
-			~B43_PHY_HT_TXPCTL_CMD_C2_INIT, 0x19);
-	b43_phy_maskset(dev, B43_PHY_HT_TXPCTL_CMD_C3,
-			~B43_PHY_HT_TXPCTL_CMD_C3_INIT, 0x19);
+	/*
+	 * The initial index, at 5 GHz then 0x20, as wl 7.14 on the QEMU board
+	 * and 6.30 on the Apple card
+	 */
+	for (c = 0; c < 3; c++) {
+		b43_phy_maskset(dev, cmd_regs[c],
+				~B43_PHY_HT_TXPCTL_CMD_C1_INIT, 0x19);
+		if (b43_current_band(dev->wl) == NL80211_BAND_5GHZ)
+			b43_phy_maskset(dev, cmd_regs[c],
+					~B43_PHY_HT_TXPCTL_CMD_C1_INIT, 0x20);
+	}
 
 	b43_phy_set(dev, B43_PHY_HT_TXPCTL_IDLE_TSSI,
 		    B43_PHY_HT_TXPCTL_IDLE_TSSI_BINF);
@@ -1038,7 +1039,9 @@ static void b43_phy_ht_gain_state_write(struct b43_wldev *dev,
 	b43_httab_write_bulk(dev, B43_HTTAB16(7, 0x106), 3, st->t7_106);
 	b43_phy_maskset(dev, 0x280, 0xff00, st->r280 & 0xff);
 	b43_phy_maskset(dev, 0x283, 0xff00, st->r283 & 0xff);
-	b43_phy_write(dev, 0xc33, st->rc33);
+	/* Not at 5 GHz (wl 7.14) */
+	if (b43_current_band(dev->wl) == NL80211_BAND_2GHZ)
+		b43_phy_write(dev, 0xc33, st->rc33);
 	b43_phy_write(dev, 0x547, st->r547);
 }
 
@@ -1130,22 +1133,26 @@ enum b43_phy_ht_lna {
 	B43_PHY_HT_LNA_ELNA2,
 	B43_PHY_HT_LNA_ELNA1,
 	B43_PHY_HT_LNA_OTHER,
+	B43_PHY_HT_LNA_5G_EXT,
+	B43_PHY_HT_LNA_5G,
 };
 
 /*
- * At 2.4 GHz on a board with BFL_FEM or BFL_HGPA wl's LNA setup follows the
- * external LNA, BFL_EXTLNA and elna2g, as on the QEMU board's variants
- * (b43-tools qemu/northstar.md). The R6400's, elna2g 2 with the LNA, is
- * the one b43 keeps for every other board and band.
+ * On a board with BFL_FEM or BFL_HGPA wl's LNA setup follows the external
+ * LNA, as on the QEMU board's variants (b43-tools qemu/northstar.md): at
+ * 2.4 GHz BFL_EXTLNA and elna2g, at 5 GHz elna5g alone, whatever the board
+ * flags. The R6400's, elna2g 2 with the LNA, is the one b43 keeps for other
+ * boards, with the Apple card's gain tables (b43_phy_ht_gain_tables()).
  */
 static enum b43_phy_ht_lna b43_phy_ht_lna_type(struct b43_wldev *dev,
 					       enum nl80211_band band)
 {
 	const struct ssbn_sprom *sprom = dev->dev->bus_sprom;
 
-	if (band != NL80211_BAND_2GHZ ||
-	    !(sprom->boardflags_lo & (B43_BFL_FEM | B43_BFL_HGPA)))
+	if (!(sprom->boardflags_lo & (B43_BFL_FEM | B43_BFL_HGPA)))
 		return B43_PHY_HT_LNA_ELNA2;
+	if (band == NL80211_BAND_5GHZ)
+		return sprom->elna5g ? B43_PHY_HT_LNA_5G_EXT : B43_PHY_HT_LNA_5G;
 	if (!(sprom->boardflags_lo & B43_BFL_EXTLNA))
 		return B43_PHY_HT_LNA_OTHER;
 	switch (sprom->elna2g) {
@@ -1166,6 +1173,17 @@ static void b43_phy_ht_lna_write(struct b43_wldev *dev, u16 reg, u16 val)
 		b43_phy_write(dev, 0x400 + c * 0x40 + reg, val);
 }
 
+/*
+ * 0x2f2 and 0x2f3 at 5 GHz, after the CRS minimum: wl 7.14 at 20 MHz, 6.30
+ * on the Apple card at both widths
+ */
+static void b43_phy_ht_lna_2f2_5g(struct b43_wldev *dev)
+{
+	b43_phy_maskset(dev, 0x2f2, 0xff00, 0x1c);
+	b43_phy_maskset(dev, 0x2f2, 0x00ff, 0x1c00);
+	b43_phy_maskset(dev, 0x2f3, 0xff00, 0x1c);
+}
+
 static void b43_phy_ht_lna_setup_elna2(struct b43_wldev *dev,
 				       enum nl80211_band band)
 {
@@ -1181,6 +1199,8 @@ static void b43_phy_ht_lna_setup_elna2(struct b43_wldev *dev,
 
 	b43_phy_maskset(dev, 0x283, 0xff00, 0x3a);
 	b43_phy_maskset(dev, 0x280, 0xff00, 0x3a);
+	if (band == NL80211_BAND_5GHZ)
+		b43_phy_ht_lna_2f2_5g(dev);
 	for (c = 0; c < 3; c++)
 		b43_phy_maskset(dev, 0x424 + c * 0x40, ~0x3f, 0x12);
 	b43_phy_ht_lna_write(dev, 0x0d, 0xbd);
@@ -1222,7 +1242,50 @@ static void b43_phy_ht_lna_setup_elna2(struct b43_wldev *dev,
 				     ARRAY_SIZE(lna2_20), lna2_20);
 }
 
-/* The part of the other two setups wl writes before table 8 */
+/* The 5 GHz part before table 8, with and without the external LNA */
+static void b43_phy_ht_lna_setup_early_5g(struct b43_wldev *dev, bool ext)
+{
+	static const u16 lna_20[2][10] = {
+		{ 0xf6, 0xf9, 0xfc, 0xff, 0x3, 0x3, 0x3, 0x3, 0x3, 0x3 },
+		{ 0x0, 0x0, 0x0, 0x0, 0x3, 0x3, 0x3, 0x3, 0x3, 0x3 },
+	};
+	static const u16 code_20[2][10] = {
+		{ 0x0, 0x1, 0x2, 0x3, 0x4, 0x4, 0x4, 0x4, 0x4, 0x4 },
+		{ 0x3, 0x3, 0x3, 0x3, 0x4, 0x4, 0x4, 0x4, 0x4, 0x4 },
+	};
+	u16 t7 = ext ? 0x624f : 0x6247;
+	int c;
+
+	if (ext) {
+		b43_phy_ht_lna_write(dev, 0x0d, 0xb4);
+		b43_phy_ht_lna_write(dev, 0x12, 0x9e);
+	} else {
+		b43_phy_ht_lna_write(dev, 0x12, 0x96);
+		b43_phy_ht_lna_write(dev, 0x13, 0x04);
+	}
+	b43_phy_ht_lna_write(dev, 0x14, ext ? 0x82 : 0x80);
+	b43_phy_ht_lna_write(dev, 0x15, ext ? 0x24 : 0x14);
+	b43_phy_ht_lna_write(dev, 0x16, ext ? 0x8a : 0x82);
+	b43_phy_ht_lna_write(dev, 0x17, ext ? 0x18 : 0x308);
+	b43_phy_ht_lna_write(dev, 0x10, ext ? 0x9e : 0x8e);
+	if (ext)
+		b43_phy_ht_lna_write(dev, 0x11, 0x624);
+	b43_httab_write_few(dev, B43_HTTAB16(7, 0x106), 3, t7, t7, t7);
+	if (!ext)
+		for (c = 0; c < 3; c++)
+			b43_httab_write_few(dev,
+					    B43_HTTAB16(b43_phy_ht_lna_tbl[c], 0),
+					    2, 0x8, 0x8);
+	for (c = 0; c < 3; c++)
+		b43_httab_write_bulk(dev, B43_HTTAB16(b43_phy_ht_lna_tbl[c], 0x20),
+				     10, lna_20[ext]);
+	for (c = 0; c < 3; c++)
+		b43_httab_write_bulk(dev,
+				     B43_HTTAB16(b43_phy_ht_lna_code_tbl[c], 0x20),
+				     10, code_20[ext]);
+}
+
+/* The part of the other two 2.4 GHz setups wl writes before table 8 */
 static void b43_phy_ht_lna_setup_early(struct b43_wldev *dev,
 				       enum b43_phy_ht_lna type)
 {
@@ -1254,18 +1317,135 @@ static void b43_phy_ht_lna_setup_early(struct b43_wldev *dev,
 }
 
 /*
- * The rest, after table 8. With the external LNA the LNA1 gains and 0x411
- * follow elna2g, signed: the first gain 8 + 2 * elna2g, the second 0, 2
- * below 0 and 1 once the first is negative (wl on the QEMU board, -16 to 15).
+ * With the external LNA, 0x411 and the LNA1 gains follow elna2g or elna5g,
+ * signed: 0x411's bits 10:8 @top - elna within 0-4, 0 below 0, the first
+ * gain 8 + 2 * elna, the second 0, 2 below 0 and 1 once the first is
+ * negative (wl on the QEMU board, -16 to 15 at 2.4 GHz, -6 to 5 at 5).
  */
+static void b43_phy_ht_lna_elna(struct b43_wldev *dev, s8 elna, int top,
+				u16 r411)
+{
+	int c, gain = 8 + 2 * elna;
+
+	b43_phy_ht_lna_write(dev, 0x11,
+			     (elna < 0 ? 0 : clamp(top - elna, 0, 4)) << 8 | r411);
+	for (c = 0; c < 3; c++)
+		b43_httab_write_few(dev, B43_HTTAB16(b43_phy_ht_lna_tbl[c], 0), 2,
+				    (u16)gain & 0xff,
+				    gain < 0 ? 1 : elna < 0 ? 2 : 0);
+}
+
+/*
+ * The 5 GHz gains wl 7.14 writes after table 8, by external LNA, width and
+ * sub-band of the centre channel (up to 46, up to 110, above; the QEMU
+ * board, channels 36-165 and centres 38-151): tables 0, 1 and 0x28 at 0x08,
+ * per core, and at 0x10, and the field of 0x424. Without the LNA the cores
+ * differ, and not by rxgainerr5ga or triso5g.
+ */
+static const struct b43_phy_ht_lna_5g {
+	u8 gain08[3][4];
+	u8 gain10[4];
+	u8 r424;
+} b43_phy_ht_lna_5g_tbl[2][2][3] = {
+	[0][0] = {
+		{ { { 0xb, 0x11, 0x15, 0x19 },
+		    { 0xb, 0x11, 0x15, 0x19 },
+		    { 0x8, 0xe, 0x12, 0x16 } },
+		  { 0xff, 0x7, 0xb, 0xe }, 0x0a },
+		{ { { 0xb, 0x11, 0x15, 0x19 },
+		    { 0x9, 0xf, 0x13, 0x17 },
+		    { 0x8, 0xe, 0x12, 0x16 } },
+		  { 0xff, 0x7, 0xb, 0xe }, 0x0a },
+		{ { { 0xb, 0x11, 0x15, 0x19 },
+		    { 0x9, 0xf, 0x13, 0x17 },
+		    { 0x8, 0xe, 0x12, 0x16 } },
+		  { 0xff, 0x7, 0xb, 0xe }, 0x13 },
+	},
+	[0][1] = {
+		{ { { 0x7, 0xe, 0x12, 0x17 },
+		    { 0x9, 0x10, 0x14, 0x19 },
+		    { 0x7, 0xe, 0x12, 0x17 } },
+		  { 0x2, 0xa, 0xe, 0x12 }, 0x0a },
+		{ { { 0xa, 0x11, 0x15, 0x1a },
+		    { 0x9, 0x10, 0x14, 0x19 },
+		    { 0x7, 0xe, 0x12, 0x17 } },
+		  { 0x2, 0xa, 0xe, 0x12 }, 0x0a },
+		{ { { 0xa, 0x11, 0x15, 0x1a },
+		    { 0x8, 0xf, 0x13, 0x18 },
+		    { 0x7, 0xe, 0x12, 0x17 } },
+		  { 0x2, 0xa, 0xe, 0x12 }, 0x13 },
+	},
+	[1][0] = {
+		{ { { 0xb, 0x11, 0x15, 0x19 },
+		    { 0xb, 0x11, 0x15, 0x19 },
+		    { 0xb, 0x11, 0x15, 0x19 } },
+		  { 0x0, 0x7, 0xb, 0xe }, 0x19 },
+		{ { { 0xa, 0x10, 0x14, 0x18 },
+		    { 0xa, 0x10, 0x14, 0x18 },
+		    { 0xa, 0x10, 0x14, 0x18 } },
+		  { 0x0, 0x7, 0xb, 0xe }, 0x19 },
+		{ { { 0xa, 0xf, 0x13, 0x17 },
+		    { 0xa, 0xf, 0x13, 0x17 },
+		    { 0xa, 0xf, 0x13, 0x17 } },
+		  { 0x2, 0x9, 0xd, 0x10 }, 0x19 },
+	},
+	[1][1] = {
+		{ { { 0xa, 0x10, 0x14, 0x18 },
+		    { 0xa, 0x10, 0x14, 0x18 },
+		    { 0xa, 0x10, 0x14, 0x18 } },
+		  { 0x0, 0x7, 0xb, 0xe }, 0x18 },
+		{ { { 0x9, 0xf, 0x14, 0x17 },
+		    { 0x9, 0xf, 0x14, 0x17 },
+		    { 0x9, 0xf, 0x14, 0x17 } },
+		  { 0x0, 0x7, 0xb, 0xe }, 0x18 },
+		{ { { 0x9, 0xe, 0x11, 0x15 },
+		    { 0x9, 0xe, 0x11, 0x15 },
+		    { 0x9, 0xe, 0x11, 0x15 } },
+		  { 0x2, 0x9, 0xd, 0x10 }, 0x18 },
+	},
+};
+
+/* The 5 GHz rest, after table 8 */
+static void b43_phy_ht_lna_setup_late_5g(struct b43_wldev *dev, bool ext)
+{
+	u8 centre = b43_phy_center_channel(dev);
+	bool bw40 = b43_is_40mhz(dev);
+	const struct b43_phy_ht_lna_5g *t =
+		&b43_phy_ht_lna_5g_tbl[ext][bw40][centre <= 46 ? 0 :
+						  centre <= 110 ? 1 : 2];
+	u8 crsmin = dev->phy.ht->crsmin_base;
+	const u8 *g;
+	int c;
+
+	b43_phy_maskset(dev, 0x283, 0xff00, crsmin);
+	b43_phy_maskset(dev, 0x280, 0xff00, crsmin);
+	if (!bw40)
+		b43_phy_ht_lna_2f2_5g(dev);
+	for (c = 0; c < 3; c++)
+		b43_phy_maskset(dev, 0x424 + c * 0x40, ~0x3f, t->r424);
+	if (!ext)
+		b43_phy_ht_lna_write(dev, 0x0d, bw40 ? 0xb4 : 0xbc);
+	for (c = 0; c < 3; c++) {
+		g = t->gain08[c];
+		b43_httab_write_few(dev, B43_HTTAB16(b43_phy_ht_lna_tbl[c], 0x08),
+				    4, g[0], g[1], g[2], g[3]);
+	}
+	for (c = 0; c < 3; c++)
+		b43_httab_write_few(dev, B43_HTTAB16(b43_phy_ht_lna_tbl[c], 0x10),
+				    4, t->gain10[0], t->gain10[1],
+				    t->gain10[2], t->gain10[3]);
+	if (ext)
+		b43_phy_ht_lna_elna(dev, dev->dev->bus_sprom->elna5g, 4, 0x24);
+}
+
+/* The 2.4 GHz rest, after table 8 */
 static void b43_phy_ht_lna_setup_late(struct b43_wldev *dev,
 				      enum b43_phy_ht_lna type)
 {
 	const struct ssbn_sprom *sprom = dev->dev->bus_sprom;
 	const u8 *lna = b43_phy_ht_lna_tbl;
 	u8 crsmin = dev->phy.ht->crsmin_base;
-	s8 elna = sprom->elna2g;
-	int c, gain;
+	int c;
 
 	b43_phy_maskset(dev, 0x283, 0xff00, crsmin);
 	b43_phy_maskset(dev, 0x280, 0xff00, crsmin);
@@ -1281,16 +1461,21 @@ static void b43_phy_ht_lna_setup_late(struct b43_wldev *dev,
 		b43_httab_write_few(dev, B43_HTTAB16(lna[c], 0x10), 4,
 				    0xfd, 0x7, 0xb, 0xf);
 
-	if (type != B43_PHY_HT_LNA_OTHER ||
-	    !(sprom->boardflags_lo & B43_BFL_EXTLNA))
-		return;
-	b43_phy_ht_lna_write(dev, 0x11,
-			     (elna < 0 ? 0 : clamp(5 - elna, 0, 4)) << 8 | 0x14);
-	gain = 8 + 2 * elna;
-	for (c = 0; c < 3; c++)
-		b43_httab_write_few(dev, B43_HTTAB16(lna[c], 0), 2,
-				    (u16)gain & 0xff,
-				    gain < 0 ? 1 : elna < 0 ? 2 : 0);
+	if (type == B43_PHY_HT_LNA_OTHER && sprom->boardflags_lo & B43_BFL_EXTLNA)
+		b43_phy_ht_lna_elna(dev, sprom->elna2g, 5, 0x14);
+}
+
+/* The clip thresholds per band, not derived yet */
+static void b43_phy_ht_clip_thresholds(struct b43_wldev *dev)
+{
+	bool ghz5 = b43_current_band(dev->wl) == NL80211_BAND_5GHZ;
+	int c;
+
+	for (c = 0; c < 3; c++) {
+		b43_phy_maskset(dev, 0x273 + c * 3, 0xff00, ghz5 ? 0x51 : 0x62);
+		b43_phy_maskset(dev, 0x273 + c * 3, 0x00ff,
+				ghz5 ? 0x4e00 : 0x5f00);
+	}
 }
 
 /*
@@ -1305,6 +1490,8 @@ static void b43_phy_ht_gain_ctl_setup(struct b43_wldev *dev,
 		[B43_PHY_HT_LNA_ELNA2] = 0x3a,
 		[B43_PHY_HT_LNA_ELNA1] = 0x3b,
 		[B43_PHY_HT_LNA_OTHER] = 0x3f,
+		[B43_PHY_HT_LNA_5G_EXT] = 0x3f,
+		[B43_PHY_HT_LNA_5G] = 0x3f,
 	};
 	/*
 	 * One per channel modulo 4, the same on every capture; a later
@@ -1321,10 +1508,15 @@ static void b43_phy_ht_gain_ctl_setup(struct b43_wldev *dev,
 	u16 buf[4];
 	int c, i;
 
+	bool ghz5 = channel->band == NL80211_BAND_5GHZ;
+
 	phy_ht->crsmin_base = crsmin[type];
-	b43_phy_maskset(dev, B43_PHY_OFDM(0x141), 0xff00, 0x46);
+	if (!ghz5)
+		b43_phy_maskset(dev, B43_PHY_OFDM(0x141), 0xff00, 0x46);
 	if (type == B43_PHY_HT_LNA_ELNA2)
 		b43_phy_ht_lna_setup_elna2(dev, channel->band);
+	else if (ghz5)
+		b43_phy_ht_lna_setup_early_5g(dev, type == B43_PHY_HT_LNA_5G_EXT);
 	else
 		b43_phy_ht_lna_setup_early(dev, type);
 
@@ -1334,7 +1526,9 @@ static void b43_phy_ht_gain_ctl_setup(struct b43_wldev *dev,
 	b43_httab_write_few(dev, B43_HTTAB16(8, 0x0c), 3, 0x2, 0x2, 0x2);
 	b43_httab_write_few(dev, B43_HTTAB16(8, 0x1c), 3, 0x2, 0x2, 0x2);
 	b43_httab_write_few(dev, B43_HTTAB16(8, 0x2c), 3, 0x2, 0x2, 0x2);
-	if (type != B43_PHY_HT_LNA_ELNA2)
+	if (type != B43_PHY_HT_LNA_ELNA2 && ghz5)
+		b43_phy_ht_lna_setup_late_5g(dev, type == B43_PHY_HT_LNA_5G_EXT);
+	else if (type != B43_PHY_HT_LNA_ELNA2)
 		b43_phy_ht_lna_setup_late(dev, type);
 
 	b43_httab_read_bulk(dev, B43_HTTAB16(7, 0x106), 3, buf);
@@ -1357,29 +1551,40 @@ static void b43_phy_ht_gain_ctl_setup(struct b43_wldev *dev,
 					    B43_HTTAB32(0x25, phy_ht->t25_off2),
 					    2, 0, 0);
 	}
-	if (b43_is_40mhz(dev)) {
-		phy_ht->t25_off = t25_off40[b43_phy_center_channel(dev) % 4];
-		phy_ht->t25_off2 = phy_ht->t25_off - 0x41;
-	} else {
-		phy_ht->t25_off = t25_off[channel->hw_value % 4];
-		phy_ht->t25_off2 = 0;
-	}
-	phy_ht->t25_set = true;
-	b43_httab_write_few(dev, B43_HTTAB32(0x25, phy_ht->t25_off), 2,
-			    0xa, 0xa);
-	if (phy_ht->t25_off2)
-		b43_httab_write_few(dev, B43_HTTAB32(0x25, phy_ht->t25_off2), 2,
+	/* At 5 GHz wl sets no pair */
+	phy_ht->t25_set = !ghz5;
+	if (phy_ht->t25_set) {
+		if (b43_is_40mhz(dev)) {
+			phy_ht->t25_off =
+				t25_off40[b43_phy_center_channel(dev) % 4];
+			phy_ht->t25_off2 = phy_ht->t25_off - 0x41;
+		} else {
+			phy_ht->t25_off = t25_off[channel->hw_value % 4];
+			phy_ht->t25_off2 = 0;
+		}
+		b43_httab_write_few(dev, B43_HTTAB32(0x25, phy_ht->t25_off), 2,
 				    0xa, 0xa);
+		if (phy_ht->t25_off2)
+			b43_httab_write_few(dev,
+					    B43_HTTAB32(0x25, phy_ht->t25_off2),
+					    2, 0xa, 0xa);
+	}
 	b43_phy_ht_tssi_aux_write(dev);
+	if (ghz5) {
+		/* wl 7.14 and 6.30 alike, on every 5 GHz channel */
+		b43_radio_write(dev, R2059_ALL | 0x07d, 0xfe);
+		b43_radio_write(dev, R2059_ALL | 0x07e, 0xc0);
+		b43_radio_write(dev, R2059_ALL | 0x06f, 0x09);
+		b43_radio_write(dev, R2059_ALL | 0x075, 0x0a);
+		b43_radio_write(dev, R2059_C2 | 0x048, 0x0d);
+		b43_radio_write(dev, R2059_C1 | 0x042, 0x3c);
+	}
 
 	b43_phy_ht_gain_state_read(dev, &phy_ht->gain_state);
 
-	/* The clip thresholds, as wl writes them twice; not derived yet */
+	/* The clip thresholds, as wl writes them twice */
 	for (i = 0; i < 2; i++) {
-		for (c = 0; c < 3; c++) {
-			b43_phy_maskset(dev, 0x273 + c * 3, 0xff00, 0x62);
-			b43_phy_maskset(dev, 0x273 + c * 3, 0x00ff, 0x5f00);
-		}
+		b43_phy_ht_clip_thresholds(dev);
 		if (i)
 			continue;
 		/*
@@ -1566,7 +1771,7 @@ static int b43_phy_ht_op_init(struct b43_wldev *dev)
 	bool anapactrl = dev->dev->bus_sprom->boardflags2_hi &
 			 (ghz5 ? SSBN_BFL2_HI_ANAPACTRL_5G :
 				 SSBN_BFL2_HI_ANAPACTRL_2G);
-	int i, c;
+	int i;
 
 	if (dev->dev->bus_type != B43_BUS_BCMA) {
 		b43err(dev->wl, "HT-PHY is supported only on BCMA bus!\n");
@@ -1641,6 +1846,10 @@ static int b43_phy_ht_op_init(struct b43_wldev *dev)
 	b43_phy_set(dev, B43_PHY_OFDM(0x044), 0x2000);
 	b43_phy_set(dev, B43_PHY_OFDM(0x084), 0x2000);
 
+	/* At 5 GHz, wl 7.14 and 6.30 alike */
+	if (ghz5)
+		b43_radio_write(dev, R2059_ALL | 0x182, 0x2);
+
 	/* Copy some tables entries: from 0x144 at 20 MHz, 0x149 at 40, as wl */
 	for (i = 0; i < 3; i++) {
 		u16 src = (b43_is_40mhz(dev) ? 0x149 : 0x144) + i * 0x10;
@@ -1688,7 +1897,8 @@ static int b43_phy_ht_op_init(struct b43_wldev *dev)
 	if (dev->phy.do_full_init) {
 		b43_phy_ht_gain_state_read(dev, &phy_ht->gain_state);
 		b43_phy_ht_gain_state_write(dev, &phy_ht->gain_state);
-		b43_phy_ht_gain_state_write(dev, &phy_ht->gain_state);
+		if (!ghz5)
+			b43_phy_ht_gain_state_write(dev, &phy_ht->gain_state);
 	}
 
 	/*
@@ -1723,10 +1933,7 @@ static int b43_phy_ht_op_init(struct b43_wldev *dev)
 	if (b43_phy_ht_home_changed(dev)) {
 		for (i = 0; i < 2; i++)
 			b43_phy_ht_gain_state_write(dev, &phy_ht->gain_state);
-		for (c = 0; c < 3; c++) {
-			b43_phy_maskset(dev, 0x273 + c * 3, 0xff00, 0x62);
-			b43_phy_maskset(dev, 0x273 + c * 3, 0x00ff, 0x5f00);
-		}
+		b43_phy_ht_clip_thresholds(dev);
 		for (i = 0; i < 2; i++)
 			b43_phy_ht_gain_state_write(dev, &phy_ht->gain_state);
 	}
