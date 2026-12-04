@@ -45,6 +45,11 @@ void ieee80211_queue_work(struct ieee80211_hw *h, struct work_struct *w)
 	if (w == &lcn_dev->wl->txpower_adjust_work)
 		lcn_dev->phy.ops->adjust_txpower(lcn_dev);
 }
+bool cancel_delayed_work_sync(struct delayed_work *dwork)
+{
+	UNREACHED("cancel_delayed_work_sync");
+	return false;
+}
 
 /* cfg80211's, for b43_phy_center_channel() */
 int ieee80211_freq_khz_to_channel(u32 freq)

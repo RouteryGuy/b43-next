@@ -316,6 +316,11 @@ void ieee80211_queue_work(struct ieee80211_hw *h, struct work_struct *w)
 {
 	ht_core("ieee80211_queue_work");
 }
+bool cancel_delayed_work_sync(struct delayed_work *dwork)
+{
+	UNREACHED("cancel_delayed_work_sync");
+	return false;
+}
 
 /*
  * b43's core: on hardware these make MMIO accesses of their own, which the
