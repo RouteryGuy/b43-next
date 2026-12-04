@@ -10,68 +10,6 @@
 #include <linux/math64.h>
 #include "calibrate.h"
 
-/*
- * cordic_calc_iq() of the angle in degrees Q16, as brcmsmac's
- * wlc_phy_cordic() takes it: the kernel's rounds it to whole degrees first
- */
-static struct cordic_iq b43_cordic_q16(s32 theta)
-{
-	static const s32 arctan_table[] = {
-		2949120, 1740967, 919879, 466945, 234379, 117304, 58666, 29335,
-		14668, 7334, 3667, 1833, 917, 458, 229, 115, 57, 29,
-	};
-	struct cordic_iq coord = { .i = CORDIC_ANGLE_GEN, .q = 0 };
-	int signtheta = theta < 0 ? -1 : 1;
-	int signx = 1;
-	s32 angle = 0, valtmp;
-	unsigned int iter;
-
-	theta = ((theta + CORDIC_FIXED(180) * signtheta) % CORDIC_FIXED(360)) -
-		CORDIC_FIXED(180) * signtheta;
-	if (CORDIC_FLOAT(theta) > 90) {
-		theta -= CORDIC_FIXED(180);
-		signx = -1;
-	} else if (CORDIC_FLOAT(theta) < -90) {
-		theta += CORDIC_FIXED(180);
-		signx = -1;
-	}
-
-	for (iter = 0; iter < ARRAY_SIZE(arctan_table); iter++) {
-		if (theta > angle) {
-			valtmp = coord.i - (coord.q >> iter);
-			coord.q += coord.i >> iter;
-			angle += arctan_table[iter];
-		} else {
-			valtmp = coord.i + (coord.q >> iter);
-			coord.q -= coord.i >> iter;
-			angle -= arctan_table[iter];
-		}
-		coord.i = valtmp;
-	}
-
-	coord.i *= signx;
-	coord.q *= signx;
-	return coord;
-}
-
-struct cordic_iq b43_tone_sample_fine(s32 angle, u16 amp)
-{
-	struct cordic_iq s = b43_cordic_q16(angle);
-
-	s.i = CORDIC_FLOAT(s.i * amp);
-	s.q = CORDIC_FLOAT(s.q * amp);
-	return s;
-}
-
-struct cordic_iq b43_tone_sample(s32 angle, u16 amp)
-{
-	struct cordic_iq s = cordic_calc_iq(CORDIC_FLOAT(angle));
-
-	s.i = CORDIC_FLOAT(s.i * amp);
-	s.q = CORDIC_FLOAT(s.q * amp);
-	return s;
-}
-
 u32 b43_tone_pwr(u32 ii, u32 qq, u32 samps)
 {
 	return DIV_ROUND_CLOSEST(ii, samps) + DIV_ROUND_CLOSEST(qq, samps);
@@ -218,10 +156,10 @@ void b43_txcal_ladder(unsigned int i, u16 bbmult, u16 *lo, u16 *iq)
  * CORDIC in the stock driver's fixed point: the angle in degrees Q16, the
  * vector of 2^16 after 18 rotations (the start value 39797 is 2^16 over the
  * CORDIC gain), truncating shifts. It is lib/math/cordic.c, which takes
- * whole degrees only; the angles here are a few degrees with a fraction, so
- * the rotation is done here on the Q16 angle. The inverse is the same
- * rotation in vectoring mode on the same table: the vector, scaled by 16
- * first, is turned onto the axis and the angle it took is the result.
+ * whole degrees only; the angles here keep their fraction, so the rotation
+ * is done here on the Q16 angle. The inverse is the same rotation in
+ * vectoring mode on the same table: the vector, scaled by 16 first, is
+ * turned onto the axis and the angle it took is the result.
  */
 #define B43_CORDIC_GAIN	39797
 #define B43_CORDIC_ITER	18
@@ -231,7 +169,7 @@ static const s32 b43_cordic_atan[B43_CORDIC_ITER] = {
 	14668, 7334, 3667, 1833, 917, 458, 229, 115, 57, 29,
 };
 
-/* Angle in degrees Q16 -> (cos, sin) in Q16. |theta| stays well under 90. */
+/* Angle in degrees Q16 -> (cos, sin) in Q16, |theta| up to 90. */
 static void b43_cordic_rotate(s32 theta, s32 *cos_out, s32 *sin_out)
 {
 	s32 i = B43_CORDIC_GAIN, q = 0, angle = 0, t;
@@ -251,6 +189,32 @@ static void b43_cordic_rotate(s32 theta, s32 *cos_out, s32 *sin_out)
 	}
 	*cos_out = i;
 	*sin_out = q;
+}
+
+/*
+ * cordic_calc_iq()'s reduction to +-90 degrees, then the rotation, on the
+ * Q16 angle as wl's wlc_phy_cordic() takes it: the kernel's rounds it to
+ * whole degrees first.
+ */
+struct cordic_iq b43_tone_sample(s32 angle, u16 amp)
+{
+	int sign = angle < 0 ? -1 : 1;
+	s32 a = amp;
+	struct cordic_iq s;
+
+	angle = ((angle + CORDIC_FIXED(180) * sign) % CORDIC_FIXED(360)) -
+		CORDIC_FIXED(180) * sign;
+	if (CORDIC_FLOAT(angle) > 90) {
+		angle -= CORDIC_FIXED(180);
+		a = -a;
+	} else if (CORDIC_FLOAT(angle) < -90) {
+		angle += CORDIC_FIXED(180);
+		a = -a;
+	}
+	b43_cordic_rotate(angle, &s.i, &s.q);
+	s.i = CORDIC_FLOAT(s.i * a);
+	s.q = CORDIC_FLOAT(s.q * a);
+	return s;
 }
 
 /* Vector (x, y), x > 0, both under 2^27 -> its angle in degrees Q16. */

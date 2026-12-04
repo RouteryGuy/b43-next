@@ -1132,7 +1132,7 @@ static void b43_phy_lcn40_start_tx_tone(struct b43_wldev *dev, s32 freq,
 	b43_phy_lcn40_sense_setup(dev);
 	b43_phy_set(dev, 0x49c, 0x1);
 	b43_phy_lcn40_deaf_mode(dev, true);
-	n = b43_lcn_tone_samples(freq, max, true, bw40 ? 80 : 40, samples);
+	n = b43_lcn_tone_samples(freq, max, bw40 ? 80 : 40, samples);
 	for (i = 0; i < n; i++)
 		play[i] = samples[bw40 ? 5 * i % n : i];
 	b43_phy_mask(dev, 0x6d6, ~0x3);
