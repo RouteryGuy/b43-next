@@ -157,6 +157,8 @@ struct b43_phy_ht {
 	s32 bb_mult_save[3];
 
 	u8 idle_tssi[3];
+	/* Table 8's TSSI vmid per core, the one wl's search moves */
+	u16 tssi_vmid[3];
 	/* 2.4 GHz CCK (802.11b) reception is off */
 	bool cck_rx_off;
 	u16 rccal[3];

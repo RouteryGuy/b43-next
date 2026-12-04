@@ -727,7 +727,59 @@ static bool b43_phy_ht_tssipos(struct b43_wldev *dev)
 	return sprom->fem.ghz2.tssipos;
 }
 
-static void b43_phy_ht_tx_power_ctl_idle_tssi(struct b43_wldev *dev)
+/*
+ * wl's vmid search: after the first measurement a core reading -32 goes
+ * 0x20 down and all are measured again, then up to four times every core
+ * not reading -30 moves k * (idle + 30), its step wrapping at 8 bits as
+ * wl's, and all are measured again; the search ends early once every core
+ * reads -30. k, in 1/256, differs on core 2, whose starting vmid and gain
+ * do (wl on the QEMU board, the TSSI poll's reads set).
+ */
+static void b43_phy_ht_tssi_vmid_search(struct b43_wldev *dev, u16 *vmid,
+					s32 *buf, u8 nsamp)
+{
+	static const u16 k[3] = { 1169, 1081, 1169 };
+	bool moved = false;
+	int core, i, idle;
+
+	for (core = 0; core < 3; core++) {
+		if (buf[2 * core] / nsamp != -32)
+			continue;
+		vmid[core] -= 0x20;
+		b43_httab_write(dev, B43_HTTAB16(8, 0x0b + core * 0x10),
+				vmid[core]);
+		moved = true;
+	}
+	if (moved) {
+		udelay(20);
+		b43_phy_ht_poll_rssi(dev, HT_RSSI_TSSI_2G, buf, nsamp);
+	}
+	for (i = 0; i < 4; i++) {
+		moved = false;
+		for (core = 0; core < 3; core++) {
+			idle = buf[2 * core] / nsamp;
+			if (idle == -30)
+				continue;
+			vmid[core] += (s8)DIV_ROUND_CLOSEST((idle + 30) * k[core],
+							    256);
+			b43_httab_write(dev, B43_HTTAB16(8, 0x0b + core * 0x10),
+					vmid[core]);
+			moved = true;
+		}
+		if (!moved)
+			break;
+		udelay(20);
+		b43_phy_ht_poll_rssi(dev, HT_RSSI_TSSI_2G, buf, nsamp);
+	}
+}
+
+/*
+ * The idle TSSI, the TSSI of a silent tone; with @vmid_search moving each
+ * core's TSSI vmid in table 8 until it reads -30 on the way, as wl at 5 GHz
+ * with power detector range 9 (b43_phy_ht_tssi_vmid_search()).
+ */
+static void b43_phy_ht_tx_power_ctl_idle_tssi(struct b43_wldev *dev,
+					      bool vmid_search)
 {
 	struct b43_phy_ht *phy_ht = dev->phy.ht;
 	static const u16 base[] = { 0x840, 0x860, 0x880 };
@@ -750,6 +802,13 @@ static void b43_phy_ht_tx_power_ctl_idle_tssi(struct b43_wldev *dev)
 		b43_phy_set(dev, base[core] + 0, 0x0400);
 		b43_phy_set(dev, base[core] + 0, 0x1000);
 	}
+	/* wl reads the vmids and gains back first */
+	if (vmid_search) {
+		for (core = 0; core < 3; core++) {
+			b43_httab_read(dev, B43_HTTAB16(8, 0x0b + core * 0x10));
+			b43_httab_read(dev, B43_HTTAB16(8, 0x0f + core * 0x10));
+		}
+	}
 
 	/* A silent tone: the baseband multipliers at 0 */
 	b43_phy_ht_save_bb_mult(dev);
@@ -771,10 +830,14 @@ static void b43_phy_ht_tx_power_ctl_idle_tssi(struct b43_wldev *dev)
 
 	udelay(20);
 	b43_phy_ht_poll_rssi(dev, HT_RSSI_TSSI_2G, rssi_buf, nsamp);
+	if (vmid_search)
+		b43_phy_ht_tssi_vmid_search(dev, phy_ht->tssi_vmid, rssi_buf,
+					    nsamp);
 	b43_phy_ht_stop_playback(dev);
 	b43_phy_ht_reset_cca(dev);
 	/* wl reads core 1's vmid here; the TSSI delay does not follow it */
-	b43_httab_read(dev, B43_HTTAB16(8, 0x1b));
+	if (!vmid_search)
+		b43_httab_read(dev, B43_HTTAB16(8, 0x1b));
 
 	for (core = 0; core < 3; core++) {
 		phy_ht->idle_tssi[core] = (rssi_buf[2 * core] / nsamp) & 0x3f;
@@ -794,7 +857,8 @@ static void b43_phy_ht_tx_power_ctl_idle_tssi(struct b43_wldev *dev)
 /*
  * Table 8's TSSI vmid and gain per core by the band's power detector range,
  * as wl writes them, the first row any other range's; the 5 GHz rows from
- * channel 36. There wl searches range 9's vmid, which b43 does not.
+ * channel 36. From range 9's at 5 GHz wl searches the vmid
+ * (b43_phy_ht_tx_power_ctl_idle_tssi()) and sets the idle TSSI it measured.
  */
 struct b43_phy_ht_tssi_aux {
 	u8 pdet_range;
@@ -816,10 +880,23 @@ static const struct b43_phy_ht_tssi_aux b43_phy_ht_tssi_aux_5g[] = {
 	{ 6,  { 0x15, 0x15, 0x15 }, { 6, 6, 6 } },
 	{ 7,  { 0x80, 0x80, 0x80 }, { 0, 0, 0 } },
 	{ 8,  { 0x72, 0x72, 0x72 }, { 0, 0, 0 } },
+	{ 9,  { 0x60, 0x68, 0x60 }, { 4, 5, 4 } },
 	{ 10, { 0x60, 0x60, 0x60 }, { 4, 4, 4 } },
 	{ 11, { 0x60, 0x60, 0x60 }, { 4, 4, 4 } },
 	{ 12, { 0x46, 0x46, 0x46 }, { 2, 2, 2 } },
 };
+
+/*
+ * Whether wl searches the vmids: at 5 GHz with power detector range 9,
+ * after setting the range's (b43_phy_ht_tssi_aux_write()) and instead of
+ * the idle TSSI measurement of the PHY init and of each calibration pass,
+ * which go on from where the search left them.
+ */
+static bool b43_phy_ht_tssi_searched(struct b43_wldev *dev)
+{
+	return b43_current_band(dev->wl) == NL80211_BAND_5GHZ &&
+	       dev->dev->bus_sprom->fem.ghz5.pdet_range == 9;
+}
 
 static void b43_phy_ht_tssi_aux_write(struct b43_wldev *dev)
 {
@@ -832,6 +909,8 @@ static void b43_phy_ht_tssi_aux_write(struct b43_wldev *dev)
 	u8 range = ghz5 ? sprom->fem.ghz5.pdet_range :
 			  sprom->fem.ghz2.pdet_range;
 	const u16 *vmid = t[0].vmid, *gain = t[0].gain;
+	struct b43_phy_ht *phy_ht = dev->phy.ht;
+	const u8 *idle = phy_ht->idle_tssi;
 	int i, c;
 
 	for (i = 1; i < n; i++) {
@@ -843,7 +922,20 @@ static void b43_phy_ht_tssi_aux_write(struct b43_wldev *dev)
 	for (c = 0; c < 3; c++) {
 		b43_httab_write(dev, B43_HTTAB16(8, 0x0b + c * 0x10), vmid[c]);
 		b43_httab_write(dev, B43_HTTAB16(8, 0x0f + c * 0x10), gain[c]);
+		phy_ht->tssi_vmid[c] = vmid[c];
 	}
+	if (!b43_phy_ht_tssi_searched(dev))
+		return;
+	b43_phy_ht_tx_power_ctl_idle_tssi(dev, true);
+	b43_phy_maskset(dev, B43_PHY_HT_TXPCTL_IDLE_TSSI,
+			~B43_PHY_HT_TXPCTL_IDLE_TSSI_C1,
+			idle[0] << B43_PHY_HT_TXPCTL_IDLE_TSSI_C1_SHIFT);
+	b43_phy_maskset(dev, B43_PHY_HT_TXPCTL_IDLE_TSSI,
+			~B43_PHY_HT_TXPCTL_IDLE_TSSI_C2,
+			idle[1] << B43_PHY_HT_TXPCTL_IDLE_TSSI_C2_SHIFT);
+	b43_phy_maskset(dev, B43_PHY_HT_TXPCTL_IDLE_TSSI2,
+			~B43_PHY_HT_TXPCTL_IDLE_TSSI2_C3,
+			idle[2] << B43_PHY_HT_TXPCTL_IDLE_TSSI2_C3_SHIFT);
 }
 
 static void b43_phy_ht_tssi_setup(struct b43_wldev *dev)
@@ -1882,7 +1974,9 @@ static int b43_phy_ht_op_init(struct b43_wldev *dev)
 	saved_tx_pwr_ctl = phy_ht->tx_pwr_ctl;
 	b43_phy_ht_tx_power_fix(dev);
 	b43_phy_ht_tx_power_ctl(dev, false);
-	b43_phy_ht_tx_power_ctl_idle_tssi(dev);
+	/* The vmid search measured it (b43_phy_ht_tssi_aux_write()) */
+	if (!b43_phy_ht_tssi_searched(dev))
+		b43_phy_ht_tx_power_ctl_idle_tssi(dev, false);
 	b43_phy_ht_tx_power_ctl_setup(dev);
 	b43_phy_ht_tssi_setup(dev);
 	if (dev->rxchain != 0x7)
@@ -2996,7 +3090,7 @@ static void b43_phy_ht_cal_rx_iq(struct b43_wldev *dev)
 static void b43_phy_ht_cal_pass(struct b43_wldev *dev)
 {
 	b43_phy_ht_tx_power_ctl(dev, false);
-	b43_phy_ht_tx_power_ctl_idle_tssi(dev);
+	b43_phy_ht_tx_power_ctl_idle_tssi(dev, b43_phy_ht_tssi_searched(dev));
 	b43_phy_ht_tx_power_ctl_setup(dev);
 	b43_phy_ht_cal_tx_iq_lo(dev);
 	b43_phy_ht_cal_rx_iq(dev);

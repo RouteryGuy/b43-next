@@ -229,7 +229,7 @@ int ht_run_flow(const char *name)
 	else if (!strcmp(name, "pctl_off"))
 		b43_phy_ht_tx_power_ctl(dev, false);
 	else if (!strcmp(name, "idle_tssi"))
-		b43_phy_ht_tx_power_ctl_idle_tssi(dev);
+		b43_phy_ht_tx_power_ctl_idle_tssi(dev, false);
 	else if (!strcmp(name, "tssi_setup"))
 		b43_phy_ht_tssi_setup(dev);
 	else if (!strcmp(name, "pctl_on"))
@@ -292,7 +292,7 @@ int ht_run_flow(const char *name)
 			prev_target(dev);
 		b43_phy_ht_tx_power_fix(dev);
 		b43_phy_ht_tx_power_ctl(dev, false);
-		b43_phy_ht_tx_power_ctl_idle_tssi(dev);
+		b43_phy_ht_tx_power_ctl_idle_tssi(dev, false);
 		b43_phy_ht_tx_power_ctl_setup(dev);
 		b43_phy_ht_tssi_setup(dev);
 	} else
