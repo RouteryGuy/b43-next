@@ -488,6 +488,13 @@ enum {
  * aligned block of B43_MBSS_MAX addresses.
  */
 #define B43_MBSS_SHM_CORE_REV		29
+/*
+ * The N-PHY cores of revision 30 (BCM43217) run ucode30_mimo, whose 784
+ * build has the same compare on the same SHM words (0x07DF-0x07E6).
+ */
+#define B43_MBSS_SHM_CORE_REV_N		30
+#define b43_mbss_shm_core(rev)		((rev) == B43_MBSS_SHM_CORE_REV || \
+					 (rev) == B43_MBSS_SHM_CORE_REV_N)
 #define B43_MBSS_SHM_FW_REV		784
 #define B43_SHM_SH_MBSS_BASE		0x0640	/* 3 words */
 #define B43_SHM_SH_MBSS_MASK		0x064C

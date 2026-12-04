@@ -1185,7 +1185,7 @@ static void b43_mbss_amt_upload(struct b43_wldev *dev)
 static bool b43_mbss_shm(struct b43_wldev *dev)
 {
 	return !b43_amt_wide(dev) &&
-	       dev->dev->core_rev == B43_MBSS_SHM_CORE_REV &&
+	       b43_mbss_shm_core(dev->dev->core_rev) &&
 	       dev->fw.rev == B43_MBSS_SHM_FW_REV;
 }
 
@@ -7072,7 +7072,7 @@ static int b43_op_add_interface(struct ieee80211_hw *hw,
 		if (vif->type != NL80211_IFTYPE_AP ||
 		    wl->if_type != NL80211_IFTYPE_AP)
 			goto out_mutex_unlock;
-		if (dev->dev->core_rev == B43_MBSS_SHM_CORE_REV &&
+		if (b43_mbss_shm_core(dev->dev->core_rev) &&
 		    !b43_mbss_shm(dev)) {
 			b43warn(wl, "Further APs need ucode %u, not %u.%u\n",
 				B43_MBSS_SHM_FW_REV, dev->fw.rev, dev->fw.patch);
@@ -7617,7 +7617,10 @@ out:
 	b43info(wl, "Controller restarted\n");
 }
 
-/* Up to B43_MBSS_MAX APs on one channel and beacon interval (AC, BCM4331). */
+/*
+ * Up to B43_MBSS_MAX APs on one channel and beacon interval (AC, BCM4331,
+ * BCM43217).
+ */
 static const struct ieee80211_iface_limit b43_if_limits_ac[] = {
 	{ .max = B43_MBSS_MAX, .types = BIT(NL80211_IFTYPE_AP) },
 };
@@ -7969,7 +7972,9 @@ static int b43_setup_bands(struct b43_wldev *dev,
 	 */
 	if ((dev->phy.type == B43_PHYTYPE_AC && b43_amt_wide(dev)) ||
 	    (dev->phy.type == B43_PHYTYPE_HT &&
-	     dev->dev->core_rev == B43_MBSS_SHM_CORE_REV)) {
+	     dev->dev->core_rev == B43_MBSS_SHM_CORE_REV) ||
+	    (dev->phy.type == B43_PHYTYPE_N &&
+	     dev->dev->core_rev == B43_MBSS_SHM_CORE_REV_N)) {
 		hw->wiphy->iface_combinations = &b43_if_comb_ac;
 		hw->wiphy->n_iface_combinations = 1;
 	}
@@ -8341,7 +8346,7 @@ static struct b43_wl *b43_wireless_init(struct b43_bus_dev *dev)
 	hw->max_rates = 2;
 	hw->sta_data_size = sizeof(struct b43_sta);
 	SET_IEEE80211_DEV(hw, dev->dev);
-	if (dev->core_rev == B43_MBSS_SHM_CORE_REV) {
+	if (b43_mbss_shm_core(dev->core_rev)) {
 		/*
 		 * The BCM4331's further APs must lie in one aligned block (the
 		 * ucode compares one base address under a mask). The first AP
