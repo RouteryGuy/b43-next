@@ -1,10 +1,75 @@
 # Driver status
 
-How the port is put together and how the sources map onto the patch series.
-What is open is in [`retrace-todo.md`](retrace-todo.md); the scores are in the
-top-level README.
+What each PHY family does in this tree, and how the two that b43 does not
+have, the AC-PHY and the LCN40-PHY, are put together. What is open is in
+[`retrace-todo.md`](retrace-todo.md) for the AC-PHY,
+[`n-retrace-todo.md`](n-retrace-todo.md) and
+[`ht-retrace-todo.md`](ht-retrace-todo.md) for the N-PHY and the HT-PHY; the
+AC-PHY's measurements are in [`ac-phy.md`](ac-phy.md), the others' in the
+READMEs of their suites under `test/`.
 
-## What the driver accepts
+## PHY families
+
+`B43_NEXT_PHYS` chooses the families built (top-level README, "Building");
+the default is all of them but the LCN-PHY. A core whose family is not built
+is refused at the probe as an unsupported PHY.
+
+| family | bus | what b43-next takes | status |
+|---|---|---|---|
+| G | SSB | rev 9 or lower, radio 2050 | b43's |
+| LP | SSB | rev 2 or lower, radio 2062 or 2063 | b43's |
+| N | SSB, BCMA | below rev 19, radio 2055, 2056, or 2057 rev 8, 9, 14 | b43's, retraced against wl on the BCM43217 |
+| HT | BCMA | rev 1 or lower, radio 2059 | b43's, retraced against wl on the BCM4331 |
+| LCN | BCMA | rev 1 or lower, radio 2064 | not built by default: its init is far from wl's ([`test/phy_lcn`](../test/phy_lcn/README.md)) |
+| LCN40 | BCMA | rev 3, radio 2065 rev 0: the BCM43142 | partial, see [below](#the-lcn40-phy) |
+| AC | BCMA | rev 1 or lower, radio 2069 | BCM4352 and BCM4360 only, see [below](#the-ac-phy) |
+
+## The LCN40-PHY
+
+The BCM43142 (core rev 33, radio 2065 rev 0) on 2.4 GHz, from wl's bus
+traffic on the HP 2230. The scores are in
+[`test/phy_lcn40/README.md`](../test/phy_lcn40/README.md).
+
+### What works and what does not
+
+- Init, channel switch, watchdog and down as wl's on that board, op for op,
+  and its calibrations: RC, temperature and TSSI senses, TX I/Q-LO, PAPD.
+- On hardware, RX at 20 MHz works. TX, and 40 MHz either way, are to be
+  tested: at 40 MHz the init matches wl's bus only up to the driver's and
+  the locale's differences.
+- 2.4 GHz only: `op_switch_channel()` returns `-EINVAL` on another band.
+- The board: `op_allocate()` refuses a SPROM other than rev 9 or 10
+  (`-ENODEV`) and warns on the values b43 does not follow (`aa2g` other than
+  3, `tssipos2g` 1, `txchain` other than 1, `rxchain` 2, `maxp2ga0` 0x80 or
+  more, byte 1 of `swctrlmap_2g`'s last word other than 2).
+- TX power: wl's target, 36 qdBm, within what the PA's curve reaches, and
+  the LCN-PHY's per-rate offsets from the SROM's rev 9 rates, under Linux's
+  regulatory limits rather than wl's locale.
+- No TX A-MPDUs: `b43_ampdu_tx_host()` is false on it, so the TX block ack
+  sessions are refused; RX ones are accepted.
+- No Bluetooth coexistence.
+
+### Entry points
+
+| entry | what it does |
+|---|---|
+| `op_init` | tables, baseband, radio 2065, TX power control; then the channel switch and the periodic calibration, inside the init as in wl's `up`, so neither `b43_phy_init()` nor mac80211's first config tunes again (`b43_phy_init_tunes()`) |
+| `software_rfkill` | unblocked: the bandwidth reset, the ECI channel, the RF overrides released. Blocked: the overrides back |
+| `switch_analog` | off only, the AFE overrides back; on is in `software_rfkill`, as in wl |
+| `switch_channel` | the channel to the SHM (with the 40 MHz flag), the HT clock forced after the init, the 2065's tune |
+| `channel_calibrate` | the calibration's results written back, the RX path, the TX power; releases the HT clock and enables the MAC |
+| `recalc_txpower` / `adjust_txpower` | the target and the offsets above, written with the control off |
+| `pwork_1sec` | skipped while scanning: the RX gain step, the hardware control's start index, the sense values |
+
+The core does for it what wl does around the PHY: the PHY PLL request at the
+end of each core reset and its release before the disable
+(`b43_bcm43142_phy_pll_ctl()`), the TX FIFO partition
+(`b43_txfifo_init_ht()`), the PHY control words without the power field
+(`b43_set_phytxctl_defaults()`).
+
+## The AC-PHY
+
+### What it accepts
 
 - `op_init()` accepts only the BCMA bus and chips `0x4352`/`0x4360`
   (`-EOPNOTSUPP` otherwise).
@@ -14,7 +79,7 @@ top-level README.
   on the frequency the synthesiser is tuned to: the primary channel at 20 MHz,
   `center_freq1` at 40 and 80. Nothing filters by configuration.
 
-## Entry points
+### Entry points
 
 | entry | caller in b43 | what it does |
 |---|---|---|
@@ -24,6 +89,7 @@ top-level README.
 | `switch_channel` | `b43_phy_init()`, `b43_op_config()` | channel setup; a no-op when channel and width are already programmed |
 | `channel_calibrate` | `b43_op_config()`, in place of its final `mac_enable` | re-enables the MAC between the RX gain-control sweep and the post-switch calibrations; starts the radar detector poll while `dev->radar_arm` |
 | `recalc_txpower` / `adjust_txpower` | `b43_phy_txpower_check()` | per-rate table from the SROM (`b43-next/ppr.c`), target `0x0646` per core |
+| `beacon_rate_set` | the beacon template writer (`b43-next/beacon.c`) | the beacon's power offset in SHM `0x00ce`, from the 1 Mbit/s field when the beacon is CCK |
 | `pwork_1sec` | the 1 s periodic work in `b43-next/main.c` | one watchdog turn while the PHY is in its run state; the bss-up once the availability check is over |
 | `pwork_60sec` | b43 periodic work | CRS minimum-power threshold, written only when it changes |
 | `noise_sample_done` | `handle_irq_noise()` on `B43_IRQ_NOISESAMPLE_OK` | the background noise sample |
@@ -38,10 +104,10 @@ While it is pending `b43_ac_cac_match_gate()` keeps the MAC muted: TX FIFOs
 suspended, station row of the address match table without flags,
 `B43_MACCTL_AP` off.
 
-## Warnings and scaffolding
+### Warnings and scaffolding
 
-Where the driver writes something it cannot derive, it logs one `b43warn` per
-site with `b43_phy_ac_todo()` (`grep -n 'b43_phy_ac_todo(dev' b43-next/*.c`).
+`b43_phy_ac_todo()` logs one `b43warn` per site where the driver writes
+something it cannot derive; no site calls it at present.
 
 Some values are transcribed from captures rather than derived. On an RF chain
 other than the one they were read from they can overdrive the PA, so they are
@@ -60,7 +126,7 @@ boards (R7000, EA6900, RT-AC66U B1);
   `0x?724` was taken from `tssifloor5g`, `0x03ff` on every board, until a
   board with the variable removed (the R7000, issue #16) showed a constant.
 
-## Reading a divergence: phase, version, chip, board
+### Reading a divergence: phase, version, chip, board
 
 The stock driver has two paths where b43 has one, the first attach and a
 bring-up on an interface that was already up, and the same function writes
