@@ -80,8 +80,15 @@ int b43_phy_allocate(struct b43_wldev *dev)
 	return err;
 }
 
+void b43_phy_work_cancel(struct b43_wldev *dev)
+{
+	if (dev->phy.work.work.func)
+		cancel_delayed_work_sync(&dev->phy.work);
+}
+
 void b43_phy_free(struct b43_wldev *dev)
 {
+	b43_phy_work_cancel(dev);
 	dev->phy.ops->free(dev);
 	dev->phy.ops = NULL;
 }

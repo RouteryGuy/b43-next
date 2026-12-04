@@ -6468,7 +6468,10 @@ static bool b43_phy_ac_cal_reads_temp(struct b43_wldev *dev)
  * b43_op_config() in place of its final mac_enable. The temperature reading
  * needs the MAC suspended and the calibrations after it need it running,
  * so the enable sits between the two, where the stock driver emits it
- * (cold01 #14406-#14968, checked with annotate_enables.py).
+ * (cold01 #14406-#14968, checked with annotate_enables.py). On a channel
+ * with the radar duty it also starts the detector poll
+ * (b43_phy_ac_radar_work()), which requeues itself while dev->radar_arm
+ * holds: every tune passes here, and only a tune changes dev->radar_arm.
  * [capture-ref: router-data/d6220/cold-sweep.zip!cold01-ch36-bw20.txt;
  *   14407-36041]
  * [capture-ref: router-data/d6220/hot-sweep.zip!segmenti/01-up-ch36-bw20.txt;

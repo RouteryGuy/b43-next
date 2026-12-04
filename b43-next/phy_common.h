@@ -232,7 +232,7 @@ struct b43_phy {
 	/* Hardware operation callbacks. */
 	const struct b43_phy_operations *ops;
 	/* The PHY's own deferred work, if its allocate op sets one up. The
-	 * core stop cancels it, without wl->mutex, as the work takes it. */
+	 * core stop and b43_phy_free() cancel it (b43_phy_work_cancel()). */
 	struct delayed_work work;
 
 	/* Most hardware context information is stored in the standard-
@@ -322,6 +322,12 @@ struct b43_phy {
  * Allocate the PHY data structures, based on the current dev->phy.type
  */
 int b43_phy_allocate(struct b43_wldev *dev);
+
+/**
+ * b43_phy_work_cancel - Cancel the PHY's own work, if it has one
+ * Called without wl->mutex, as the work takes it.
+ */
+void b43_phy_work_cancel(struct b43_wldev *dev);
 
 /**
  * b43_phy_free - Free PHY structs

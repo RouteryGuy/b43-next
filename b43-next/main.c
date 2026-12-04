@@ -6030,8 +6030,7 @@ redo:
 	/* Cancel work. Unlock to avoid deadlocks. */
 	mutex_unlock(&wl->mutex);
 	cancel_delayed_work_sync(&dev->periodic_work);
-	if (dev->phy.work.work.func)
-		cancel_delayed_work_sync(&dev->phy.work);
+	b43_phy_work_cancel(dev);
 	cancel_work_sync(&wl->tx_work);
 	/* After the TX work, which arms it */
 	cancel_delayed_work_sync(&dev->ampdu_kick_work);

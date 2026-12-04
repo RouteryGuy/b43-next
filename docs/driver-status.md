@@ -22,12 +22,15 @@ top-level README.
 | `software_rfkill` | `b43_phy_init()`, `b43_phy_exit()` | unblocked: radio init, power-on, rccal, AFE-LPF stage. Blocked: `b43_phy_ac_down()` |
 | `switch_analog` | four sites in `main.c` plus `b43_phy_init()` | the AFE arm unit; the cold preamble once, on the first entry with a channel (`b43_phy_ac_cold_preamble_due()`) |
 | `switch_channel` | `b43_phy_init()`, `b43_op_config()` | channel setup; a no-op when channel and width are already programmed |
-| `channel_calibrate` | `b43_op_config()`, in place of its final `mac_enable` | re-enables the MAC between the RX gain-control sweep and the post-switch calibrations |
+| `channel_calibrate` | `b43_op_config()`, in place of its final `mac_enable` | re-enables the MAC between the RX gain-control sweep and the post-switch calibrations; starts the radar detector poll while `dev->radar_arm` |
 | `recalc_txpower` / `adjust_txpower` | `b43_phy_txpower_check()` | per-rate table from the SROM (`b43-next/ppr.c`), target `0x0646` per core |
 | `pwork_1sec` | the 1 s periodic work in `b43-next/main.c` | one watchdog turn while the PHY is in its run state; the bss-up once the availability check is over |
 | `pwork_60sec` | b43 periodic work | CRS minimum-power threshold, written only when it changes |
-| `b43_phy_ac_radar_poll()` | the PHY's work, every 150 ms while `dev->radar_arm` | the detector read (`PHY 0x0251`/`0x0252`) |
 | `noise_sample_done` | `handle_irq_noise()` on `B43_IRQ_NOISESAMPLE_OK` | the background noise sample |
+
+The radar detector is not an op: the PHY's work (`b43_phy_ac_radar_work()`)
+reads it with `b43_phy_ac_radar_poll()` (`PHY 0x0251`/`0x0252`) every 150 ms
+while `dev->radar_arm`.
 
 The availability check is `dev->cac_pending`, recomputed by `b43_op_config()`
 and cleared by `BSS_CHANGED_BEACON_ENABLED`; the PHY keeps its own copy.

@@ -9203,7 +9203,6 @@ static void b43_nphy_op_free(struct b43_wldev *dev)
 	struct b43_phy *phy = &dev->phy;
 	struct b43_phy_n *nphy = phy->n;
 
-	cancel_delayed_work_sync(&phy->work);
 	kfree(nphy);
 	phy->n = NULL;
 }
