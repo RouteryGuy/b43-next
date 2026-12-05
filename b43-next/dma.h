@@ -234,6 +234,9 @@ struct b43_dmadesc_meta {
 	/* TX A-MPDU member, and its last member. */
 	bool ampdu;
 	bool ampdu_last;
+	/* TX: the copy mapped instead of the frame's own buffer, if any,
+	 * freed with the slot. */
+	void *bounce;
 };
 
 /*
