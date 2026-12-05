@@ -80,11 +80,9 @@ configuration.
 `nvram.txt`, the windows from its `traces/mmio-*`. A window runs from the
 first table 0x1a read of `b43_phy_ht_tx_power_fix()` that is followed by the
 control turned off, to the TSSI setup before wl turns it on: the tail of
-`b43_phy_ht_op_init()`, flow `pctl_init`. Turning it on is left out, as on
-this board (BFL_HGPA) b43 fixes a static TX gain there instead
-(`b43_phy_ht_static_txgain()`). The cold captures have one in `up`
-and one in `ssid`, the hot ones one in every `ssid-N`: every 2.4 GHz channel
-at 20 MHz, 1l-7l and 5u-11u at 40.
+`b43_phy_ht_op_init()`, flow `pctl_init`. Turning it on is `gates.sh`'s.
+The cold captures have one in `up` and one in `ssid`, the hot ones one in
+every `ssid-N`: every 2.4 GHz channel at 20 MHz, 1l-7l and 5u-11u at 40.
 
 A flow passes only if both streams are equal, no read goes past the capture
 and none of the capture's is left over, and b43 printed nothing.

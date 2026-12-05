@@ -188,8 +188,8 @@ struct ssbn_sprom {
 	u8 freqoffset_corr;
 	u8 iqcal_swp_dis;
 	u8 hw_iqcal_en;
-	u8 elna2g;
-	u8 elna5g;
+	s8 elna2g;
+	s8 elna5g;
 	u8 phycal_tempdelta;
 	u8 temps_period;
 	u8 temps_hysteresis;

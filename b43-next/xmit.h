@@ -182,6 +182,8 @@ struct b43_txhdr {
 #define  B43_TXH_PHY1_MODUL_QAM64	0x1800 /* QAM64 */
 #define  B43_TXH_PHY1_MODUL_QAM256	0x2000 /* QAM256 */
 #define B43_TXH_PHY1_NSS_SHIFT		14
+/* PHY TX control word 1 of the HT-PHY: the bandwidth, then */
+#define B43_TXH_HT_PHY1_TXPWR_OFFSET	0x01F8 /* Half dB under target */
 
 /*
  * TX descriptor of the AC microcode, d11 core revisions 40-63, long format:
@@ -469,6 +471,7 @@ static inline const void *b43_rxhdr_at(const struct b43_rxhdr_fw4 *rxhdr,
 
 
 u16 b43_ofdm_airtime(u8 rate, unsigned int octets);
+u16 b43_legacy_phy_ctl1(struct b43_wldev *dev, u8 rate);
 
 void b43_generate_plcp_hdr(struct b43_plcp_hdr4 *plcp,
 			   const u16 octets, const u8 bitrate);

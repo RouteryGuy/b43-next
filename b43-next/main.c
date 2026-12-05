@@ -3440,6 +3440,42 @@ static void b43_set_phytxctl_defaults(struct b43_wldev *dev)
 	b43_shm_write16(dev, B43_SHM_SHARED, B43_SHM_SH_PRPHYCTL, ctl);
 }
 
+/*
+ * The HT microcode's TX core table, a word per class: CCK, OFDM, one, two
+ * and three streams. It replaces a frame's core mask in PHY control word 0
+ * with bits 7:0 and its spatial expansion in word 1 with bits 12:8 (ucode29
+ * 0x0ED2-0x0ED4, ucode26 0x0E1D-0x0E1F), so without it every frame leaves
+ * with neither. The expansion is wl's code of the streams over the cores:
+ * 1 for one stream on two, 2 for one on three, 3 for two on three, else 0;
+ * a class with more streams than cores is 0. On the R6400's three cores wl
+ * writes 0x0207 0x0207 0x0207 0x0307 0x0007, on cores 0 and 1 0x0103 0x0103
+ * 0x0103 0x0003 0x0000.
+ */
+u16 b43_ht_txcore(struct b43_wldev *dev, unsigned int nsts)
+{
+	unsigned int cores = hweight8(dev->txchain);
+	u16 exp = 0;
+
+	if (nsts > cores)
+		return 0;
+	if (cores == 2 && nsts == 1)
+		exp = 1;
+	else if (cores == 3 && nsts < 3)
+		exp = nsts + 1;
+	return exp << 8 | dev->txchain;
+}
+
+static void b43_ht_txcore_write(struct b43_wldev *dev)
+{
+	static const u8 nsts[] = { 1, 1, 1, 2, 3 };
+	unsigned int i;
+
+	for (i = 0; i < ARRAY_SIZE(nsts); i++)
+		b43_shm_write16(dev, B43_SHM_SHARED,
+				B43_SHM_SH_TXCORE_HT + 2 * i,
+				b43_ht_txcore(dev, nsts[i]));
+}
+
 /* Set the TX-Antenna for management frames sent by firmware. */
 static void b43_mgmtframe_txantenna(struct b43_wldev *dev, int antenna)
 {
@@ -6919,6 +6955,8 @@ static int b43_wireless_core_init(struct b43_wldev *dev)
 	/* write phytype and phyvers */
 	b43_shm_write16(dev, B43_SHM_SHARED, B43_SHM_SH_PHYTYPE, phy->type);
 	b43_shm_write16(dev, B43_SHM_SHARED, B43_SHM_SH_PHYVER, phy->rev);
+	if (phy->type == B43_PHYTYPE_HT)
+		b43_ht_txcore_write(dev);
 
 	err = b43_txfifo_init_ht(dev);
 	if (err) {

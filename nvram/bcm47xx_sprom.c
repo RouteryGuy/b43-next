@@ -371,8 +371,8 @@ static void bcm47xx_sprom_fill_auto(struct ssbn_sprom *sprom,
 	ENTRY(0x00000700, u8, pre, "freqoffset_corr", freqoffset_corr, 0, fb);
 	ENTRY(0x00000700, u8, pre, "iqcal_swp_dis", iqcal_swp_dis, 0, fb);
 	ENTRY(0x00000700, u8, pre, "hw_iqcal_en", hw_iqcal_en, 0, fb);
-	ENTRY(0x00000700, u8, pre, "elna2g", elna2g, 0, fb);
-	ENTRY(0x00000700, u8, pre, "elna5g", elna5g, 0, fb);
+	ENTRY(0x00000700, s8, pre, "elna2g", elna2g, 0, fb);
+	ENTRY(0x00000700, s8, pre, "elna5g", elna5g, 0, fb);
 	ENTRY(0xffffff00, u8, pre, "phycal_tempdelta", phycal_tempdelta, 0, fb);
 	ENTRY(0xffffff00, u8, pre, "temps_period", temps_period, 0, fb);
 	ENTRY(0xffffff00, u8, pre, "temps_hysteresis", temps_hysteresis, 0, fb);

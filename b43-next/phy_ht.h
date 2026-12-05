@@ -29,6 +29,7 @@
 #define B43_PHY_HT_SAMP_WAIT_CNT		0x0C5	/* Sample wait count */
 #define B43_PHY_HT_SAMP_DEP_CNT			0x0C6	/* Sample depth count */
 #define B43_PHY_HT_SAMP_STAT			0x0C7	/* Sample status */
+#define B43_PHY_HT_RX_CORES			0x245	/* RX cores, bits 2:0 */
 #define B43_PHY_HT_EST_PWR_C1			0x118
 #define B43_PHY_HT_EST_PWR_C2			0x119
 #define B43_PHY_HT_EST_PWR_C3			0x11A
@@ -77,6 +78,7 @@
 #define B43_PHY_HT_RF_SEQ_MODE			B43_PHY_EXTG(0x000)
 #define  B43_PHY_HT_RF_SEQ_MODE_CA_OVER		0x0001	/* Core active override */
 #define  B43_PHY_HT_RF_SEQ_MODE_TR_OVER		0x0002	/* Trigger override */
+#define B43_PHY_HT_RF_SEQ_CORE			B43_PHY_EXTG(0x001)	/* RF sequence cores: TX 14:12, RX 6:4 */
 #define B43_PHY_HT_RF_SEQ_TRIG			B43_PHY_EXTG(0x003)
 #define  B43_PHY_HT_RF_SEQ_TRIG_RX2TX		0x0001 /* RX2TX */
 #define  B43_PHY_HT_RF_SEQ_TRIG_TX2RX		0x0002 /* TX2RX */
@@ -142,24 +144,35 @@ struct b43_phy_ht {
 	u8 tx_pwr_target[3];
 	u8 tx_gain_idx;
 	struct b43_ppr tx_pwr_ppr;
+	/*
+	 * Each rate's power offset under the target, in half dB, as PHY
+	 * control word 1 takes it, for 20 and 40 MHz
+	 * (b43_phy_ht_rate_po_update())
+	 */
+	u8 rate_po_cck[B43_PPR_CCK_RATES];
+	u8 rate_po_ofdm[B43_PPR_BW_40 + 1][B43_PPR_OFDM_MODES]
+		       [B43_PPR_OFDM_RATES];
+	u8 rate_po_mcs[B43_PPR_BW_40 + 1][B43_PPR_MODE_NUM][8];
 
 	s32 bb_mult_save[3];
 
 	u8 idle_tssi[3];
+	/* Table 8's TSSI vmid per core, the one wl's search moves */
+	u16 tssi_vmid[3];
 	/* 2.4 GHz CCK (802.11b) reception is off */
 	bool cck_rx_off;
-	u8 tssi_delay;
 	u16 rccal[3];
 	u16 t25_off, t25_off2;
 	bool t25_set;
 	unsigned int wd_ticks;
 
 	/*
-	 * The CRS minimum power the watchdog writes to 0x280 and 0x283: its
-	 * index, the turns since the last write, the last turn's glitch and
-	 * bad PLCP counters and whether the last two turns were over the
-	 * threshold (bit 0 the last).
+	 * The CRS minimum power the watchdog writes to 0x280 and 0x283: the
+	 * channel setup's value, its index, the turns since the last write,
+	 * the last turn's glitch and bad PLCP counters and whether the last
+	 * two turns were over the threshold (bit 0 the last).
 	 */
+	u8 crsmin_base;
 	unsigned int crsmin_idx;
 	unsigned int crsmin_since;
 	u16 glitch_prev[4];

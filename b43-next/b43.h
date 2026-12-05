@@ -358,6 +358,7 @@ enum {
 #define B43_SHM_SH_BEACPHYCTL_AC	0x00CC	/* Beacon PHY TX control word, AC microcode */
 #define B43_SHM_SH_BEACPWROFF_AC	0x00CE	/* Beacon PHY control word 1, AC microcode */
 #define B43_SHM_SH_TXCORE_AC		0x05D4	/* TX core mask per rate class, 5 words, AC microcode */
+#define B43_SHM_SH_TXCORE_HT		0x06E8	/* TX cores and spatial expansion per rate class, 5 words, HT microcode */
 #define B43_SHM_SH_EXTNPHYCTL		0x00B0	/* Extended bytes for beacon PHY control (N) */
 #define B43_SHM_SH_BCN_LI		0x00B6	/* beacon listen interval */
 /* SHM_SHARED ACK/CTS control */

@@ -135,6 +135,8 @@ int main(int argc, char **argv)
 	kv("pdetrange5g", s->fem.ghz5.pdet_range);
 	kv("triso5g", s->fem.ghz5.tr_iso);
 	kv("antswctl5g", s->fem.ghz5.antswlut);
+	kv("elna2g", (u8)s->elna2g);
+	kv("elna5g", (u8)s->elna5g);
 
 	kv("tri2g", s->tri2g);
 	kv("tri5g", s->tri5g);
