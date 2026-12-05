@@ -2578,6 +2578,12 @@ static bool dma_rx_uncached(struct b43_dmaring *ring, int *slot,
 	dma_rmb();
 	if (unlikely(len == 0))
 		goto recycle;
+	if (unlikely(len < B43_DMA_RX_MIN_FRAME_LEN)) {
+		/* No PLCP of its own: the A-MPDU run's stays valid. */
+		b43dbg(ring->dev->wl, "DMA RX: Dropping %u-byte frame\n", len);
+		b43_poison_rx_buf(ring, buf);
+		return true;
+	}
 	if (unlikely(b43_rx_buf_is_poisoned(ring, buf))) {
 		b43warn(ring->dev->wl, "DMA RX: Dropping poisoned buffer.\n");
 		goto recycle;
@@ -2690,6 +2696,14 @@ static bool dma_rx(struct b43_dmaring *ring, int *slot, int current_slot)
 			dmaaddr = meta->dmaaddr;
 			goto drop_recycle_buffer;
 		}
+	}
+	if (unlikely(len < B43_DMA_RX_MIN_FRAME_LEN)) {
+		/* No PLCP of its own: the A-MPDU run's stays valid. */
+		b43dbg(ring->dev->wl, "DMA RX: Dropping %u-byte frame\n", len);
+		b43_poison_rx_buffer(ring, skb);
+		sync_descbuffer_for_device(ring, meta->dmaaddr,
+					   ring->rx_buffersize);
+		return true;
 	}
 	if (unlikely(b43_rx_buffer_is_poisoned(ring, skb))) {
 		/* Something went wrong with the DMA.
