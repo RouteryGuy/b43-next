@@ -1801,6 +1801,28 @@ epoch:
 	return next;
 }
 
+/*
+ * An MPDU of an A-MPDU that its block ack did not cover: sent once more, its
+ * Retry bit set, from the head of its queue, so that it goes out in the next
+ * A-MPDU. Only a second miss is reported as lost (and followed by a BAR):
+ * a lost MPDU is a lost TCP segment, and 256-QAM loses a few percent of
+ * them (b43-next#53). Returns true when the frame was queued again.
+ */
+static bool b43_dma_ampdu_resend(struct b43_wldev *dev, struct sk_buff *skb)
+{
+	struct ieee80211_tx_info *info = IEEE80211_SKB_CB(skb);
+	struct ieee80211_hdr *hdr = (struct ieee80211_hdr *)skb->data;
+	u16 queue = skb_get_queue_mapping(skb);
+
+	if (ieee80211_has_retry(hdr->frame_control) ||
+	    queue >= B43_QOS_QUEUE_NUM || !info->control.vif)
+		return false;
+	hdr->frame_control |= cpu_to_le16(IEEE80211_FCTL_RETRY);
+	skb_queue_head(&dev->wl->tx_queue[queue], skb);
+	ieee80211_queue_work(dev->wl->hw, &dev->wl->tx_work);
+	return true;
+}
+
 static int dma_tx_fragment(struct b43_dmaring *ring,
 			   struct sk_buff *skb,
 			   const struct b43_txhdr_ampdu *ampdu)
@@ -2394,6 +2416,11 @@ dma_handle_txstatus_one(struct b43_wldev *dev, struct b43_txstatus *status)
 				mpdu = *status;
 				mpdu.acked = b43_txstatus_mpdu_acked(status,
 								     meta->skb);
+				if (!mpdu.acked &&
+				    b43_dma_ampdu_resend(dev, meta->skb)) {
+					meta->skb = B43_DMA_PTR_POISON;
+					goto slot_done;
+				}
 				if (!mpdu.acked)
 					mpdu.mpdus_lost = ++status->mpdus_lost;
 				txstat = &mpdu;
@@ -2440,6 +2467,7 @@ dma_handle_txstatus_one(struct b43_wldev *dev, struct b43_txstatus *status)
 			}
 		}
 
+slot_done:
 		/* Everything unmapped and free'd. So it's not used anymore. */
 		ring->used_slots--;
 
