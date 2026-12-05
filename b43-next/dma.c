@@ -1657,8 +1657,6 @@ unmap:
 static int dma_tx_map_linear(struct b43_dmaring *ring, struct sk_buff *skb)
 {
 	const struct b43_dma_ops *ops = ring->ops;
-	struct b43_private_tx_info *priv_info =
-		b43_get_priv_tx_info(IEEE80211_SKB_CB(skb));
 	struct b43_dmadesc_generic *desc;
 	struct b43_dmadesc_meta *meta;
 	void *bounce = NULL;
@@ -1676,12 +1674,11 @@ static int dma_tx_map_linear(struct b43_dmaring *ring, struct sk_buff *skb)
 			return -EIO;
 		}
 	}
-	priv_info->bouncebuffer = bounce;
-
 	slot = request_slot(ring);
 	desc = ops->idx2desc(ring, slot, &meta);
 	memset(meta, 0, sizeof(*meta));
 	meta->skb = skb;
+	meta->bounce = bounce;
 	meta->dmaaddr = addr;
 	meta->len = skb->len;
 	meta->is_last_fragment = true;
@@ -1810,7 +1807,6 @@ static int dma_tx_fragment(struct b43_dmaring *ring,
 {
 	const struct b43_dma_ops *ops = ring->ops;
 	struct ieee80211_tx_info *info = IEEE80211_SKB_CB(skb);
-	struct b43_private_tx_info *priv_info = b43_get_priv_tx_info(info);
 	struct b43_ac_tx_epoch ac_epoch;
 	bool tx_epoch = ring->dev->fw.layout.hdr->tx_epoch &&
 			ring != ring->dev->dma.tx_ring_mcast;
@@ -1859,7 +1855,6 @@ static int dma_tx_fragment(struct b43_dmaring *ring,
 	ops->fill_descriptor(ring, desc, meta_hdr->dmaaddr,
 			     hdrsize, 1, 0, 0);
 
-	priv_info->bouncebuffer = NULL;
 	err = dma_tx_map_payload(ring, skb);
 	if (unlikely(err)) {
 		unmap_tx_descbuffer(ring, meta_hdr);
@@ -2085,13 +2080,8 @@ static void dma_tx_unwind(struct b43_dmaring *ring, int old_used_slots)
 	while (ring->used_slots > old_used_slots) {
 		ops->idx2desc(ring, ring->current_slot, &meta);
 		unmap_descbuffer(ring, meta->dmaaddr, meta->len, 1);
-		if (meta->skb) {
-			struct b43_private_tx_info *priv_info =
-			     b43_get_priv_tx_info(IEEE80211_SKB_CB(meta->skb));
-
-			kfree(priv_info->bouncebuffer);
-			priv_info->bouncebuffer = NULL;
-		}
+		kfree(meta->bounce);
+		meta->bounce = NULL;
 		memset(meta, 0, sizeof(*meta));
 		ring->current_slot = prev_slot(ring, ring->current_slot);
 		ring->used_slots--;
@@ -2252,7 +2242,6 @@ bool b43_dma_ampdu_complete(struct b43_wldev *dev,
 
 	while (!last && ring->used_slots >= 2) {
 		struct ieee80211_tx_info *info;
-		struct b43_private_tx_info *priv_info;
 
 		ops->idx2desc(ring, next_slot(ring, slot), &meta);
 		skb = meta->skb;
@@ -2265,13 +2254,10 @@ bool b43_dma_ampdu_complete(struct b43_wldev *dev,
 		}
 		last = meta->ampdu_last;
 		info = IEEE80211_SKB_CB(skb);
-		priv_info = b43_get_priv_tx_info(info);
 		unmap_descbuffer(ring, meta->dmaaddr, meta->len, 1);
 		meta->len = 0;
-		kfree(priv_info->bouncebuffer);
-		priv_info->bouncebuffer = NULL;
-		/* The bounce buffer pointer took its place. */
-		info->control.vif = wl->vif;
+		kfree(meta->bounce);
+		meta->bounce = NULL;
 		meta->skb = B43_DMA_PTR_POISON;
 		ops->idx2desc(ring, slot, &meta);
 		unmap_descbuffer(ring, meta->dmaaddr, meta->len, 1);
@@ -2376,13 +2362,8 @@ dma_handle_txstatus_one(struct b43_wldev *dev, struct b43_txstatus *status)
 		}
 
 		unmap_tx_descbuffer(ring, meta);
-		if (meta->skb) {
-			struct b43_private_tx_info *priv_info =
-			     b43_get_priv_tx_info(IEEE80211_SKB_CB(meta->skb));
-
-			kfree(priv_info->bouncebuffer);
-			priv_info->bouncebuffer = NULL;
-		}
+		kfree(meta->bounce);
+		meta->bounce = NULL;
 
 		if (meta->is_last_fragment) {
 			struct ieee80211_tx_info *info;
