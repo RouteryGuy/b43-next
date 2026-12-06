@@ -176,9 +176,25 @@ static void b43_map_led(struct b43_wldev *dev,
 	case B43_LED_OFF:
 	case B43_LED_ON:
 		break;
-	case B43_LED_ACTIVITY:
 	case B43_LED_TRANSFER:
 	case B43_LED_APTRANSFER:
+		/*
+		 * The AC cores' stock driver keeps such an LED lit while the
+		 * interface is up: behaviour 7 on the RT-AC66U B1's 5 GHz
+		 * radio, dark for 20 ms at a time with traffic, and behaviour
+		 * 8 on the DSL-3580L. One LED on the throughput trigger keeps
+		 * it lit too; a TX and an RX LED on the same pin leave it dark
+		 * while idle.
+		 */
+		if (dev->wl->leds.tpt_trigger[0]) {
+			snprintf(name, sizeof(name),
+				 "b43-%s::wlan", wiphy_name(hw->wiphy));
+			b43_register_led(dev, name, dev->wl->leds.tpt_trigger,
+					 led_index, activelow, false);
+			break;
+		}
+		fallthrough;
+	case B43_LED_ACTIVITY:
 		snprintf(name, sizeof(name),
 			 "b43-%s::tx", wiphy_name(hw->wiphy));
 		b43_register_led(dev, name, ieee80211_get_tx_led_name(hw),
@@ -374,6 +390,35 @@ void b43_leds_stop(struct b43_wldev *dev)
 
 	leds->stop = 1;
 	cancel_work_sync(&leds->work);
+}
+
+static const struct ieee80211_tpt_blink b43_tpt_blink[] = {
+	{ .throughput =   0 * 1024, .blink_time = 334 },
+	{ .throughput =   1 * 1024, .blink_time = 260 },
+	{ .throughput =   5 * 1024, .blink_time = 220 },
+	{ .throughput =  10 * 1024, .blink_time = 190 },
+	{ .throughput =  20 * 1024, .blink_time = 170 },
+	{ .throughput =  50 * 1024, .blink_time = 150 },
+	{ .throughput =  70 * 1024, .blink_time = 130 },
+	{ .throughput = 100 * 1024, .blink_time = 110 },
+	{ .throughput = 200 * 1024, .blink_time =  80 },
+	{ .throughput = 300 * 1024, .blink_time =  50 },
+};
+
+/* mac80211 takes a throughput trigger only before ieee80211_register_hw(). */
+void b43_leds_create_triggers(struct b43_wldev *dev)
+{
+	struct b43_leds *leds = &dev->wl->leds;
+	const char *name;
+
+	if (!b43_is_ac_core(dev))
+		return;
+	name = ieee80211_create_tpt_led_trigger(dev->wl->hw,
+						IEEE80211_TPT_LEDTRIG_FL_RADIO,
+						b43_tpt_blink,
+						ARRAY_SIZE(b43_tpt_blink));
+	if (name)
+		strscpy(leds->tpt_trigger, name, sizeof(leds->tpt_trigger));
 }
 
 void b43_leds_register(struct b43_wldev *dev)

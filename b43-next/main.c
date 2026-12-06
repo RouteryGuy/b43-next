@@ -2964,6 +2964,7 @@ static void b43_request_firmware(struct work_struct *work)
 	if (!modparam_qos || dev->fw.opensource)
 		wl->hw->queues = 1;
 
+	b43_leds_create_triggers(dev);
 	err = ieee80211_register_hw(wl->hw);
 	if (err)
 		return;

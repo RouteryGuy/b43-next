@@ -576,8 +576,10 @@ bool b43_pio_tx_empty(struct b43_wldev *dev) { return true; }
  * mac80211 triggers, which are not here. The registration succeeds and the
  * triggers have a name, because with a null name b43_register_led() returns
  * -EINVAL and the LED path -- the mask for b43_gpio_init() and the
- * GPIO_CONTROL writes in b43_leds_init() -- does not run at all. The LED core
- * never calls brightness_set back: no trigger fires without traffic.
+ * GPIO_CONTROL writes in b43_leds_init() -- does not run at all; the AC
+ * cores' throughput trigger gets a name the same way. The LED core never
+ * calls brightness_set back, so no trigger writes an LED here, not even the
+ * throughput trigger, which mac80211 starts with the radio.
  */
 int led_classdev_register_ext(struct device *parent,
 			      struct led_classdev *led_cdev,
@@ -587,6 +589,10 @@ const char *__ieee80211_get_tx_led_name(struct ieee80211_hw *hw) { return "tx"; 
 const char *__ieee80211_get_rx_led_name(struct ieee80211_hw *hw) { return "rx"; }
 const char *__ieee80211_get_assoc_led_name(struct ieee80211_hw *hw) { return "assoc"; }
 const char *__ieee80211_get_radio_led_name(struct ieee80211_hw *hw) { return "radio"; }
+const char *
+__ieee80211_create_tpt_led_trigger(struct ieee80211_hw *hw, unsigned int flags,
+				   const struct ieee80211_tpt_blink *blink,
+				   unsigned int blink_len) { return "tpt"; }
 void wiphy_rfkill_set_hw_state_reason(struct wiphy *wiphy, bool blocked,
 				      enum rfkill_hard_block_reasons reason) { }
 
