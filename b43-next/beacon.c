@@ -18,6 +18,7 @@
 
 */
 
+#include <linux/bitfield.h>
 #include <linux/skbuff.h>
 #include <linux/workqueue.h>
 
@@ -181,6 +182,14 @@ static void b43_write_beacon_phytxctl(struct b43_wldev *dev, u16 rate)
 	ctl &= ~B43_TXH_PHY_ANT;
 	ctl &= ~B43_TXH_PHY_ENC;
 	ctl |= b43_antenna_to_phyctl(dev, B43_ANTENNA_DEFAULT);
+	/*
+	 * LCN-PHY: the beacon goes on the TX chain mask, as wl 7.14 does on the
+	 * BCM4313 (brcmsmac's _brcms_c_stf_phytxchain_sel()).
+	 */
+	if (dev->phy.type == B43_PHYTYPE_LCN) {
+		ctl &= ~B43_TXH_PHY_ANT;
+		ctl |= FIELD_PREP(B43_TXH_PHY_ANT, dev->txchain);
+	}
 	if (b43_is_cck_rate(rate))
 		ctl |= B43_TXH_PHY_ENC_CCK;
 	else
