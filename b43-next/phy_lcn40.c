@@ -6,6 +6,7 @@
  * traffic.
  */
 
+#include <linux/bitfield.h>
 #include "b43.h"
 #include "main.h"
 #include "phy_lcn_common.h"
@@ -656,14 +657,14 @@ static bool b43_radio_2065_rccal(struct b43_wldev *dev,
 
 		b43_radio_2065_mod(dev, R2065_RCCAL_CFG,
 				   R2065_RCCAL_CFG_MODE | R2065_RCCAL_CFG_START,
-				   p->mode << R2065_RCCAL_CFG_MODE_SHIFT |
+				   FIELD_PREP(R2065_RCCAL_CFG_MODE, p->mode) |
 				   R2065_RCCAL_CFG_START);
 		/* The first pass's seed is the one written above */
 		if (i)
 			b43_radio_maskset(dev, R2065_RCCAL_SEED, 0, 0xc6);
 		b43_radio_2065_mod(dev, R2065_RCCAL_KICK,
 				   R2065_RCCAL_KICK_NLOOP | R2065_RCCAL_KICK_GO,
-				   p->nloop << R2065_RCCAL_KICK_NLOOP_SHIFT |
+				   FIELD_PREP(R2065_RCCAL_KICK_NLOOP, p->nloop) |
 				   R2065_RCCAL_KICK_GO);
 
 		if (!b43_radio_wait_value(dev, R2065_RCCAL_STAT,
@@ -2070,7 +2071,6 @@ static void b43_phy_lcn40_pulse_440(struct b43_wldev *dev)
 #define B43_LCN40_CC_ECI_OUTPUT		0x140
 #define B43_LCN40_CC_ECI_CONTROL	0x144
 #define  B43_LCN40_ECI_CHANNEL		0x0000f000
-#define  B43_LCN40_ECI_CHANNEL_SHIFT	12
 
 static void b43_phy_lcn40_eci_control(struct b43_wldev *dev, u32 mask, u32 set)
 {
@@ -2087,7 +2087,7 @@ static void b43_phy_lcn40_eci_control(struct b43_wldev *dev, u32 mask, u32 set)
 /* wl's two writes at the radio's switch on and after its calibrations */
 static void b43_phy_lcn40_eci_channel(struct b43_wldev *dev)
 {
-	u32 channel = dev->phy.channel << B43_LCN40_ECI_CHANNEL_SHIFT;
+	u32 channel = FIELD_PREP(B43_LCN40_ECI_CHANNEL, dev->phy.channel);
 
 	b43_phy_lcn40_eci_control(dev, ~B43_LCN40_ECI_CHANNEL, channel);
 	b43_phy_lcn40_eci_control(dev, ~0, 0x200);
