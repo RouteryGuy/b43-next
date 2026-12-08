@@ -184,6 +184,13 @@ int main(int argc, char **argv)
 	check_antgain("agbg0", sprom.antenna_gain_qdb[0]);
 	check_antgain("aga0", sprom.antenna_gain_qdb[1]);
 
+	/* Signed fields; the parser reads them for SROM rev 8-10 only. */
+	if (sprom.revision >= 8 && sprom.revision <= 10) {
+		printf("\n[ RX gain error ]\n");
+		for (c = 0; c < 3; c++)
+			CHECK(KEY("rxgainerr2ga%d", c), sprom.rxgainerr2ga[c]);
+	}
+
 	for (c = 0; c < 3; c++) {
 		const struct ssbn_sprom_core_pwr_info *p = &sprom.core_pwr_info[c];
 

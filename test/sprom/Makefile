@@ -106,6 +106,7 @@ check-nvram: test_nvram
 	set -e; for b in dsl3580l d6220 vd625-agcombo tg789vac-v2; do \
 		./test_nvram $(TRACES)/$$b/wl1_nvram.txt; done
 	./test_nvram vectors/bcm4360usb.nvram
+	./test_nvram vectors/sromrev9-rxgainerr.nvram
 
 clean:
 	rm -f $(OBJS) $(NVRAM_OBJS) ssbn_sprom_gen.h extract_r11_gen.c test test_nvram \

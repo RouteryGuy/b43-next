@@ -158,11 +158,11 @@ struct ssbn_sprom {
 	u16 mcs5ghpo[8];
 	u8 opo;
 
-	u8 rxgainerr2ga[3];
-	u8 rxgainerr5gla[3];
-	u8 rxgainerr5gma[3];
-	u8 rxgainerr5gha[3];
-	u8 rxgainerr5gua[3];
+	s8 rxgainerr2ga[3];
+	s8 rxgainerr5gla[3];
+	s8 rxgainerr5gma[3];
+	s8 rxgainerr5gha[3];
+	s8 rxgainerr5gua[3];
 
 	u8 noiselvl2ga[3];
 	u8 noiselvl5gla[3];
