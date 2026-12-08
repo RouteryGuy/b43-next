@@ -144,7 +144,7 @@ unsigned int __sw_hweight32(unsigned int w)
 
 u16 b43_antenna_to_phyctl(struct b43_wldev *dev, int antenna)
 {
-	if (b43_ht_core(dev))
+	if (b43_phyctl_coremask(dev))
 		return FIELD_PREP(B43_TXH_PHY_ANT, dev->txchain);
 	if (dev->phy.type == B43_PHYTYPE_LCN)
 		return B43_TXH_PHY_ANT_LCN_LAST;

@@ -1442,8 +1442,7 @@ static int b43_generate_txhdr_fw4(struct b43_wldev *dev,
 	default:
 		B43_WARN_ON(1);
 	}
-	/* On the pre-AC cores with HT the field holds the mask of TX cores. */
-	if (b43_ht_core(dev)) {
+	if (b43_phyctl_coremask(dev)) {
 		phy_ctl &= ~B43_TXH_PHY_ANT;
 		phy_ctl |= FIELD_PREP(B43_TXH_PHY_ANT, dev->txchain);
 	}

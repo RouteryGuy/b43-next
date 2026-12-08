@@ -1307,11 +1307,22 @@ static inline struct b43_wldev *dev_to_b43_wldev(struct device *dev)
 }
 
 /* A pre-AC core b43 runs with HT: an N-PHY one of b43_nphy_ht_cores[], an
- * HT-PHY or an LCN40-PHY. */
+ * HT-PHY, an LCN-PHY or an LCN40-PHY. */
 static inline bool b43_ht_core(struct b43_wldev *dev)
 {
 	return dev->phy.nphy_ht || dev->phy.type == B43_PHYTYPE_HT ||
+	       dev->phy.type == B43_PHYTYPE_LCN ||
 	       dev->phy.type == B43_PHYTYPE_LCN40;
+}
+
+/*
+ * Whether the antenna field of PHY TX control word 0 holds the mask of TX
+ * cores: on the pre-AC cores with HT but the LCN-PHY, whose wl writes an
+ * antenna there (brcmsmac's _brcms_c_stf_phy_txant_upd()).
+ */
+static inline bool b43_phyctl_coremask(struct b43_wldev *dev)
+{
+	return b43_ht_core(dev) && dev->phy.type != B43_PHYTYPE_LCN;
 }
 
 /* HT on a pre-AC core, as b43_setup_bands() declared it to mac80211. */

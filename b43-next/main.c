@@ -2431,11 +2431,10 @@ u8 b43_ieee80211_antenna_sanitize(struct b43_wldev *dev,
 u16 b43_antenna_to_phyctl(struct b43_wldev *dev, int antenna)
 {
 	/*
-	 * On the pre-AC cores with HT the field holds the mask of TX cores:
-	 * 0x01c0 in wl's ACK/CTS, probe response and beacon words on the
-	 * R6400 v1's three.
+	 * The mask of TX cores: 0x01c0 in wl's ACK/CTS, probe response and
+	 * beacon words on the R6400 v1's three.
 	 */
-	if (b43_ht_core(dev))
+	if (b43_phyctl_coremask(dev))
 		return FIELD_PREP(B43_TXH_PHY_ANT, dev->txchain);
 
 	switch (antenna) {
@@ -8032,7 +8031,9 @@ static int b43_setup_bands(struct b43_wldev *dev,
 		 * announce it: the short guard interval at both widths, CCK
 		 * in a 40 MHz BSS (HT capabilities 0x187f at 40 MHz, 0x083d
 		 * at 20). The LCN40-PHY as wl 7.14's on the HP 2230 at 40 MHz:
-		 * 0x1062, A-MPDU spacing 8 us.
+		 * 0x1062, A-MPDU spacing 8 us. The LCN-PHY as wl 6.30's probe
+		 * requests on the BCM4313 (the virtual CQ57): 0x182c, A-MPDU
+		 * spacing 4 us.
 		 */
 		ht->cap = IEEE80211_HT_CAP_SM_PS | IEEE80211_HT_CAP_SGI_20;
 		if (dev->phy.type == B43_PHYTYPE_HT)
@@ -8040,6 +8041,9 @@ static int b43_setup_bands(struct b43_wldev *dev,
 				   IEEE80211_HT_CAP_GRN_FLD |
 				   IEEE80211_HT_CAP_SUP_WIDTH_20_40 |
 				   IEEE80211_HT_CAP_SGI_40 |
+				   IEEE80211_HT_CAP_DSSSCCK40;
+		if (dev->phy.type == B43_PHYTYPE_LCN)
+			ht->cap |= IEEE80211_HT_CAP_MAX_AMSDU |
 				   IEEE80211_HT_CAP_DSSSCCK40;
 		if (dev->phy.type == B43_PHYTYPE_LCN40)
 			ht->cap |= IEEE80211_HT_CAP_SUP_WIDTH_20_40 |
