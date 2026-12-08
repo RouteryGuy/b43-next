@@ -3890,13 +3890,14 @@ static int b43_chip_init(struct b43_wldev *dev)
 
 	/*
 	 * Initialize the MAC control. The AC's stock drivers, 6.30 and 7.14,
-	 * and the HT-PHY's 7.14 on the R6400 v1 (0x04000400) keep the ucode
-	 * awake here and never set SHM_ENABLED, nor does brcmsmac
-	 * (MCTL_SHM_EN); shared memory is reached through the object window
-	 * all the same.
+	 * the HT-PHY's 7.14 on the R6400 v1 (0x04000400) and the LCN-PHY's
+	 * 6.30 on the CQ57 (0x04000404) keep the ucode awake here and never
+	 * set SHM_ENABLED, nor does brcmsmac (MCTL_SHM_EN); shared memory is
+	 * reached through the object window all the same.
 	 */
 	macctl = B43_MACCTL_IHR_ENABLED;
-	if (dev->phy.type == B43_PHYTYPE_AC || dev->phy.type == B43_PHYTYPE_HT)
+	if (dev->phy.type == B43_PHYTYPE_AC || dev->phy.type == B43_PHYTYPE_HT ||
+	    dev->phy.type == B43_PHYTYPE_LCN)
 		macctl |= B43_MACCTL_AWAKE;
 	else
 		macctl |= B43_MACCTL_SHM_ENABLED;
