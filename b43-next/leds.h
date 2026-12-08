@@ -43,6 +43,12 @@ struct b43_leds {
 
 	bool stop;
 	struct work_struct work;
+	/*
+	 * The name of mac80211's throughput trigger, on the AC cores only. A
+	 * copy: mac80211 frees its own in ieee80211_unregister_hw(), before
+	 * b43_leds_unregister() runs, and when it cannot register it.
+	 */
+	char tpt_trigger[B43_LED_MAX_NAME_LEN + 1];
 };
 
 #define B43_LED_BEHAVIOUR		0x7F
@@ -63,6 +69,7 @@ enum b43_led_behaviour {
 	B43_LED_INACTIVE,
 };
 
+void b43_leds_create_triggers(struct b43_wldev *dev);
 void b43_leds_register(struct b43_wldev *dev);
 void b43_leds_unregister(struct b43_wl *wl);
 void b43_leds_init(struct b43_wldev *dev);
@@ -79,6 +86,9 @@ struct b43_leds {
 	/* empty */
 };
 
+static inline void b43_leds_create_triggers(struct b43_wldev *dev)
+{
+}
 static inline void b43_leds_register(struct b43_wldev *dev)
 {
 }

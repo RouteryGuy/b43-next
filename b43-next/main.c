@@ -2961,6 +2961,7 @@ static void b43_request_firmware(struct work_struct *work)
 	if (!modparam_qos || dev->fw.opensource)
 		wl->hw->queues = 1;
 
+	b43_leds_create_triggers(dev);
 	err = ieee80211_register_hw(wl->hw);
 	if (err)
 		return;
@@ -2994,17 +2995,26 @@ static struct ssbn_device *b43_ssb_gpio_dev(struct b43_wldev *dev)
  * MAC gets no pin, and the ChipCommon drives the LED pins, under the LED
  * timer, written dark before their outputs are enabled. b43_led_turn_on()
  * drives them there on these cores.
+ *
+ * b43 puts the pins under the timer only when the board gives a duty cycle
+ * (leddc). Without one the bus programs its default into the timer, 10 % on
+ * and 90 % off, and the LEDs would run at that duty cycle.
  */
 static void b43_gpio_init_ac(struct b43_wldev *dev)
 {
+	const struct ssbn_sprom *sprom = dev->dev->bus_sprom;
 	struct bcmn_drv_cc *cc = &dev->dev->bdev->bus->drv_cc;
 	u32 leds = b43_leds_gpio_mask(dev->wl);
+	u32 gated = 0;
+
+	if (sprom->leddc_on_time && sprom->leddc_off_time)
+		gated = leds;
 
 	b43_macctl_maskset(dev, ~B43_MACCTL_GPOUTSMSK, 0);
 	b43_write16(dev, B43_MMIO_GPIO_MASK, 0);
 
 	bcmn_chipco_gpio_control(cc, leds, 0);
-	bcmn_cc_maskset32(cc, BCMN_CC_GPIOTOUTM, ~leds, leds);
+	bcmn_cc_maskset32(cc, BCMN_CC_GPIOTOUTM, ~leds, gated);
 	bcmn_chipco_gpio_out(cc, leds, b43_leds_gpio_activelow(dev->wl));
 	bcmn_chipco_gpio_outen(cc, leds, leds);
 }

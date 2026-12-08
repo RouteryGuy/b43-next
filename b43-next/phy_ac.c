@@ -3121,11 +3121,13 @@ static void b43_phy_ac_rxcore_setstate(struct b43_wldev *dev, u8 coremask)
  *                     (router-data/archer-t5e/mmiotrace.zip, #7128-#7234).
  *                     The same 6.30.223 as the MacBook's sets that bit
  *                     after its table.
- *   femctrl 3, sub 0  fc3_sub0_c0/c1/c2, plus b43_phy_ac_fem3_pre(): the
- *                     5 GHz radio of the R7000, the EA6900 and the R6400.
- *   femctrl 3, sub 3  fc3_sub3_c0/c1/c2, plus b43_phy_ac_fem3_pre(): the
- *                     2.4 GHz radio of the R7000 and the EA6900. No
- *                     capture has this write; the table is a read-back.
+ *   femctrl 3, sub 0  fc3_sub0_c0/c1/c2, plus b43_phy_ac_fem3_sub0_pre(): the
+ *                     5 GHz radio of the R7000, the EA6900, the R6400 and
+ *                     the RT-AC66U B1.
+ *   femctrl 3, sub 3  fc3_sub3_c0/c1/c2, plus b43_phy_ac_fem3_sub3_pre(): the
+ *                     2.4 GHz radio of the R7000, the EA6900, the RT-AC66U B1
+ *                     and the RT-N18U. No capture has this write; the table
+ *                     is a read-back.
  *
  * TODO: femctrl 2 sub 2 (femctrl2_sub2_c0 on core 0, femctrl2_sub2_c12 on
  * cores 1 and 2) needs a capture of a board with it.
@@ -3173,27 +3175,51 @@ static void b43_phy_ac_fem2_sub1_setup(struct b43_wldev *dev)
  *   2). The PMU is outside the capture window. Without the bit an EA6900
  *   sends nothing a client can receive on either radio (no beacon is heard,
  *   no client connects); with it both work.
- * - chipcommon chipcontrol bit 4: wl reads chipcontrol and writes 0x00000010
- *   back on every bring-up of the RT-AC66U B1 and the R7000
- *   [capture-ref: router-data/rt-ac66u-b1/mmio-txbf-5g36-80.zip; record #6812]
- *   [capture-ref: router-data/r7000/mmio-cold-5g36-80.zip; record #6817].
- *   It reads as 0 after a power-on and stays set over a warm reboot: on an
- *   RT-AC56U's BCM4352 the port beacons only after wl has run, no client
- *   hears it after a power-on, and setting or clearing just this bit turns
- *   that on and off.
  */
 static void b43_phy_ac_fem3_pre(struct b43_wldev *dev)
 {
 	b43_phy_mask(dev, 0x040a, (u16)~0x0100);
 	bcmn_chipco_regctl_maskset(&dev->dev->bdev->bus->drv_cc, 0, ~0x4u, 0x4);
+}
+
+/*
+ * Sub 0, on every board known the 5 GHz radio, also sets chipcommon
+ * chipcontrol bit 4: wl reads chipcontrol and writes 0x00000010 back on
+ * every bring-up of the 5 GHz radio of the RT-AC66U B1 and the R7000
+ * [capture-ref: router-data/rt-ac66u-b1/mmio-txbf-5g36-80.zip; record #6812]
+ * [capture-ref: router-data/r7000/mmio-cold-5g36-80.zip; record #6817].
+ * It reads as 0 after a power-on and stays set over a warm reboot: on an
+ * RT-AC56U's BCM4352 the port beacons only after wl has run, no client hears
+ * it after a power-on, and setting or clearing just this bit turns that on
+ * and off.
+ */
+static void b43_phy_ac_fem3_sub0_pre(struct b43_wldev *dev)
+{
+	b43_phy_ac_fem3_pre(dev);
 	b43_phy_ac_chipctl_set(dev, 0x00000010);
+}
+
+/*
+ * Sub 3, on every board known the 2.4 GHz radio, clears the bit. From wl
+ * up to beaconing (the attach is not traced) wl does not access
+ * chipcontrol on the 2.4 GHz radio of the RT-AC66U B1 or of the R7000,
+ * while the same capture set of the R7000 has the write on its 5 GHz
+ * radio. On the 2.4 GHz radio of the RT-N18U the bit takes at least
+ * GPIO 10, the LED pin of its NVRAM (ledbh10), from the chipcommon, and
+ * the LED stays dark. The bit outlives a warm reboot, so it is cleared,
+ * not only left unset.
+ */
+static void b43_phy_ac_fem3_sub3_pre(struct b43_wldev *dev)
+{
+	b43_phy_ac_fem3_pre(dev);
+	bcmn_cc_mask32(&dev->dev->bdev->bus->drv_cc, BCMN_CC_CHIPCTL, ~0x10u);
 }
 
 static const struct b43_phy_ac_fem b43_phy_ac_fems[] = {
 	{ 3, 3, { b43_actab_fem_fc3_sub3_c0, b43_actab_fem_fc3_sub3_c1,
-		  b43_actab_fem_fc3_sub3_c2 }, b43_phy_ac_fem3_pre, NULL },
+		  b43_actab_fem_fc3_sub3_c2 }, b43_phy_ac_fem3_sub3_pre, NULL },
 	{ 3, 0, { b43_actab_fem_fc3_sub0_c0, b43_actab_fem_fc3_sub0_c1,
-		  b43_actab_fem_fc3_sub0_c2 }, b43_phy_ac_fem3_pre, NULL },
+		  b43_actab_fem_fc3_sub0_c2 }, b43_phy_ac_fem3_sub0_pre, NULL },
 	{ 6, 0, { b43_actab_fem_femctrl6, b43_actab_fem_femctrl6,
 		  b43_actab_fem_femctrl6 }, NULL, NULL },
 	{ 2, 1, { b43_actab_fem_fem5516_fc1, b43_actab_fem_x29c_c1_fc2_sub1,
