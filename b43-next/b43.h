@@ -54,6 +54,7 @@
 #define B43_MMIO_PS_STATUS		0x140
 #define B43_MMIO_PMQ_ADDR_LO		0x144
 #define B43_MMIO_PMQ_ADDR_HI		0x148
+#define B43_MMIO_PSM_DEBUG		0x154	/* brcmsmac's psmdebug */
 #define B43_MMIO_RADIO_HWENABLED_HI	0x158
 #define B43_MMIO_MAC_HW_CAP		0x15C	/* MAC capabilities (corerev >= 13) */
 #define B43_MMIO_SHM_CONTROL		0x160
