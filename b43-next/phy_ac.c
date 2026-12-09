@@ -10529,6 +10529,30 @@ static void b43_phy_ac_down(struct b43_wldev *dev)
  * [capture-ref: router-data/d6220/hot-sweep.zip!segmenti/01-up-ch36-bw20.txt;
  *   677-9281]
  */
+/*
+ * The secondary carrier sense, IHR 0x06c8: a mask of the 20 MHz sub-channels
+ * in the half of the bonded block that does not hold the primary, bit 0 the
+ * lowest (#90). wl 7.14 on the 4360 writes 0x000c / 0x0003 at 80 MHz with the
+ * primary in the lower / upper 40, 0x0002 / 0x0001 at 40 MHz with it in the
+ * lower / upper 20, and nothing at 20 MHz, where this returns 0.
+ */
+static u16 b43_phy_ac_seccrs_mask(u16 chanspec)
+{
+	unsigned int sb = b43_phy_ac_chanspec_sb(chanspec), half;
+
+	switch (chanspec & B43_PHY_AC_CHANSPEC_BW_MASK) {
+	case B43_PHY_AC_CHANSPEC_BW80:
+		half = 2;
+		break;
+	case B43_PHY_AC_CHANSPEC_BW40:
+		half = 1;
+		break;
+	default:
+		return 0;
+	}
+	return GENMASK(half - 1, 0) << (sb < half ? half : 0);
+}
+
 static int b43_phy_ac_op_switch_channel(struct b43_wldev *dev, unsigned int new_channel)
 {
 	B43_AC_FN();
@@ -10537,7 +10561,7 @@ static int b43_phy_ac_op_switch_channel(struct b43_wldev *dev, unsigned int new_
 	enum nl80211_chan_width width = b43_phy_ac_width(chandef);
 	const struct b43_phy_ac_channeltab_e_radio2069 *e2069;
 	struct b43_phy *phy = &dev->phy;
-	u16 off, ifs, gate, freq;
+	u16 off, ifs, gate, freq, seccrs;
 	bool stale;
 
 	/*
@@ -10966,16 +10990,18 @@ static int b43_phy_ac_op_switch_channel(struct b43_wldev *dev, unsigned int new_
 	 * since the core reset, and writes two IFS registers of the IHR around
 	 * the IFSCTL1 copy: 0x06c6 takes the shm value, as the 928 ucode copies it
 	 * there itself. Neither the 928 nor the 784 ucode touches 0x06c8, so
-	 * its value is the driver's: 0x000c under wl 7.14 (agcombo), 0x0003
-	 * under wl 6.30.223 (Archer T5E and MacBookAir6,1, on 5 GHz only); what
-	 * it holds is not known.
+	 * its value is the driver's: the secondary carrier sense, which depends
+	 * on the width and the primary's position in the block (see
+	 * b43_phy_ac_seccrs_mask()). wl leaves it alone at 20 MHz.
 	 *
 	 * The IFSCTL1 copy depends on the width alone, 0x0f0f at 20 and 80 MHz and
 	 * 0x0303 at 40, the same value in both bytes. Why 40 MHz differs is not
 	 * known.
 	 */
 	bcmn_core_set_clockmode(dev->dev->bdev, BCMN_CLKMODE_DYNAMIC);
-	b43_write16(dev, 0x06c8, 0x000c);
+	seccrs = b43_phy_ac_seccrs_mask(dev->phy.ac->chanspec);
+	if (seccrs)
+		b43_write16(dev, 0x06c8, seccrs);
 	ifs = (dev->phy.ac->cal_width == NL80211_CHAN_WIDTH_40) ? 0x0303 : 0x0f0f;
 	b43_shm_write16(dev, B43_SHM_SHARED, B43_SHM_SH_IFSCTL1, ifs);
 	b43_write16(dev, 0x06c6, ifs);
