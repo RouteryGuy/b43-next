@@ -231,8 +231,12 @@ static inline void assert_mac_suspended(struct b43_wldev *dev)
 {
 	if (!B43_DEBUG)
 		return;
-	/* The AC and LCN40 PHYs check the MAC state at their entry points */
+	/*
+	 * The AC and LCN40 PHYs check the MAC state at their entry points; the
+	 * LCN-PHY's watchdog reads the PHY with the MAC enabled
+	 */
 	if (dev->phy.type == B43_PHYTYPE_AC ||
+	    dev->phy.type == B43_PHYTYPE_LCN ||
 	    dev->phy.type == B43_PHYTYPE_LCN40)
 		return;
 	if ((b43_status(dev) >= B43_STAT_INITIALIZED) &&
