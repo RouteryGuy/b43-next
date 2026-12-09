@@ -1754,6 +1754,18 @@ static bool b43_ht_sig_crc_valid(const u8 *plcp)
 	return (u8)~crc == ((plcp[4] >> 2) | (plcp[5] << 6));
 }
 
+/*
+ * Whether the HT-SIG's own CRC, not PHY RX status 0, judges the PLCP of an
+ * HT frame: where the microcode gave no PHY RX status, and on the LCN-PHY,
+ * which sets PLCPFV on intact HT frames too (HT-SIG CRC good, the frame
+ * acknowledged and decrypted by the microcode).
+ */
+static bool b43_rx_ht_sig_by_crc(struct b43_wldev *dev, u32 macstat)
+{
+	return !(macstat & B43_RX_MAC_RXST_VALID) ||
+	       dev->phy.type == B43_PHYTYPE_LCN;
+}
+
 static const u8 *b43_rx_ht_plcp(struct b43_wldev *dev, const u8 *plcp,
 				u32 macstat, u16 mactime, u16 channel)
 {
@@ -1764,7 +1776,7 @@ static const u8 *b43_rx_ht_plcp(struct b43_wldev *dev, const u8 *plcp,
 		dev->rx_ht_valid = false;
 		if ((plcp[0] & 0x7f) >= 8 * hweight8(dev->rxchain))
 			return NULL;
-		if (!(macstat & B43_RX_MAC_RXST_VALID) &&
+		if (b43_rx_ht_sig_by_crc(dev, macstat) &&
 		    !b43_ht_sig_crc_valid(plcp))
 			return NULL;
 		if ((plcp[3] & 0x08) && !(macstat & B43_RX_MAC_RXST_VALID)) {
@@ -2078,7 +2090,7 @@ void b43_rx(struct b43_wldev *dev, struct sk_buff *skb, const void *_rxhdr)
 	if (phystat0 & B43_RX_PHYST0_SHORTPRMBL)
 		status.enc_flags |= RX_ENC_FLAG_SHORTPRE;
 	if (ht && (phystat0 & B43_RX_PHYST0_PRE_N)) {
-		if (!(macstat & B43_RX_MAC_RXST_VALID))
+		if (b43_rx_ht_sig_by_crc(dev, macstat))
 			status.flag &= ~RX_FLAG_FAILED_PLCP_CRC;
 		padding = (macstat & B43_RX_MAC_PADDING) ? 2 : 0;
 		if (fh->rx_ht_plcp &&
