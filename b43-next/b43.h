@@ -1027,6 +1027,9 @@ struct b43_wldev {
 	bool qos_enabled;		/* TRUE, if QoS is used. */
 	bool hwcrypto_enabled;		/* TRUE, if HW crypto acceleration is enabled. */
 	bool use_pio;			/* TRUE if next init should use PIO */
+	/* TX FIFO sizes in 256-byte blocks, BK/BE/VI/VO/BCMC/ATIM, as
+	 * b43_txfifo_init_ht() set them; NULL where it did not. */
+	const u8 *txfifo_blocks;
 	/* HT TX and RX core masks; on an N-PHY core, core init applies them. */
 	u8 txchain;
 	u8 rxchain;

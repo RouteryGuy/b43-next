@@ -6779,6 +6779,7 @@ static int b43_txfifo_init_ht(struct b43_wldev *dev)
 	bool valid = true;
 	int i;
 
+	dev->txfifo_blocks = NULL;
 	if (!b43_bus_is_bcma(dev->dev) || dev->use_pio)
 		return 0;
 	if (b43_nphy_ht_enabled(dev) && dev->dev->core_rev == 17)
@@ -6840,8 +6841,10 @@ static int b43_txfifo_init_ht(struct b43_wldev *dev)
 	if (!valid)
 		return -EIO;
 
-	if (b43_txfifo_set(dev, definition, sizes, selector, shm_control))
+	if (b43_txfifo_set(dev, definition, sizes, selector, shm_control)) {
+		dev->txfifo_blocks = blocks;
 		return 0;
+	}
 	if (b43_read32(dev, B43_MMIO_MACCTL) & B43_MACCTL_ENABLED) {
 		b43err(dev->wl, "Cannot restore TX FIFOs with MAC enabled\n");
 		return -EIO;

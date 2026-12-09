@@ -2155,6 +2155,17 @@ unsigned int b43_dma_tx_ampdu(struct b43_wldev *dev, u8 queue_prio,
 	return n;
 }
 
+static unsigned int dma_ampdu_max_preload(struct b43_wldev *dev,
+					  struct b43_dmaring *ring)
+{
+	unsigned int fifo = 256 * (dev->txfifo_blocks ?
+				   dev->txfifo_blocks[ring->index] :
+				   B43_AMPDU_TX_DEF_FIFO_BLOCKS);
+
+	return fifo > B43_AMPDU_TX_PRELOAD_RSVD ?
+	       fifo - B43_AMPDU_TX_PRELOAD_RSVD : 0;
+}
+
 /* An A-MPDU suppressed after TX FIFO underflows makes the later ones
  * preload more of the FIFO. */
 static void dma_ampdu_underflow(struct b43_wldev *dev,
@@ -2168,9 +2179,9 @@ static void dma_ampdu_underflow(struct b43_wldev *dev,
 	if (ring->txfunfl_new < B43_AMPDU_TX_UNDERFLOWS)
 		return;
 	ring->txfunfl_new = 0;
-	ring->ampdu_preload = min(ring->ampdu_preload +
-				  B43_AMPDU_TX_PRELOAD_STEP,
-				  B43_AMPDU_TX_MAX_PRELOAD);
+	ring->ampdu_preload = min_t(unsigned int, ring->ampdu_preload +
+				    B43_AMPDU_TX_PRELOAD_STEP,
+				    dma_ampdu_max_preload(dev, ring));
 }
 
 /*
