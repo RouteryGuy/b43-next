@@ -91,7 +91,7 @@ struct b43_fw_hdr {
 	u8 rx_mac_time;
 	u8 rx_channel;
 	bool rx_amsdu;		/* A-MSDUs flagged in the MAC status */
-	bool rx_amsdu_ht_only;	/* rx_amsdu only under N-PHY HT */
+	bool rx_amsdu_ht_only;	/* rx_amsdu only on the cores with HT */
 	bool rx_ht_plcp;	/* the HT-SIG of a pre-standard N frame read */
 };
 

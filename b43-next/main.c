@@ -7112,7 +7112,9 @@ static int b43_wireless_core_init(struct b43_wldev *dev)
 	/* The microcode drops longer frames, by default those over 2352
 	 * bytes: a QoS data frame with CCMP and a 2304-byte MSDU is longer.
 	 * DMA receives them into several buffers. */
-	if (b43_nphy_ht_enabled(dev) && !b43_using_pio_transfers(dev))
+	if ((b43_nphy_ht_enabled(dev) ||
+	     (phy->type == B43_PHYTYPE_LCN && b43_ht_enabled(dev))) &&
+	    !b43_using_pio_transfers(dev))
 		b43_shm_write16(dev, B43_SHM_SHARED, B43_SHM_SH_MAXRXFRMLEN,
 				B43_DMA_RX_MAX_FRAME_LEN);
 	if (dev->phy.nphy_ht)
