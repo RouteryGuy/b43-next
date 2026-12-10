@@ -25,7 +25,9 @@
 /*
  * The cores whose A-MPDUs b43 builds: the pre-AC ones with HT, as their
  * stock drivers do, the BCM43227's and wl 7.14 on the BCM4331 (mmio
- * txh-ch11). Not yet the LCN40-PHY's: no capture shows its A-MPDUs.
+ * txh-ch11), and the LCN-PHY's, as brcmsmac does for the BCM4313 with the
+ * same TX header and status. Not yet the LCN40-PHY's: no capture shows its
+ * A-MPDUs.
  */
 bool b43_ampdu_tx_host(struct b43_wldev *dev)
 {

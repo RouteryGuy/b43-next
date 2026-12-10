@@ -54,6 +54,7 @@
 #define B43_MMIO_PS_STATUS		0x140
 #define B43_MMIO_PMQ_ADDR_LO		0x144
 #define B43_MMIO_PMQ_ADDR_HI		0x148
+#define B43_MMIO_PSM_DEBUG		0x154	/* brcmsmac's psmdebug */
 #define B43_MMIO_RADIO_HWENABLED_HI	0x158
 #define B43_MMIO_MAC_HW_CAP		0x15C	/* MAC capabilities (corerev >= 13) */
 #define B43_MMIO_SHM_CONTROL		0x160
@@ -249,6 +250,8 @@
 #define B43_BFH2_IPALVLSHIFT_3P3	0x0002
 #define B43_BFH2_INTERNDET_TXIQCAL	0x0004
 #define B43_BFH2_XTALBUFOUTEN		0x0008
+#define B43_BFH2_4313_RSP_ANT1		0x0080	/* BCM4313: ACK/CTS on antenna 1 */
+#define B43_BFH2_BTC3WIREONLY		0x0200	/* BT coexistence on 3 wires only */
 
 /* GPIO register offset, in both ChipCommon and PCI core. */
 #define B43_GPIO_CONTROL		0x6c
@@ -454,6 +457,13 @@ enum {
 #define B43_HF_ANTSELMODE	0x000200000000ULL /* Antenna selection mode (rev >= 13 only) */
 #define B43_HF_MLADVW		0x001000000000ULL /* N PHY ML ADV workaround (rev >= 13 only) */
 #define B43_HF_PR45960W		0x080000000000ULL /* PR 45960 workaround (rev >= 13 only) */
+/* The BCM4313's BT coexistence with the 832 microcode */
+#define B43_HF_4313_BTC3WIREONLY	0x000002000000ULL /* HOSTF2 0x0200 */
+#define B43_HF_4313_BTC			0x010000000000ULL /* HOSTF3 0x0100 */
+#define B43_HF_4313_BTC3WIRE		0x200000000000ULL /* HOSTF3 0x2000 */
+/* HOSTF4 and HOSTF5, through b43_mhf_maskset() */
+#define B43_MHF4_EXTPA_ENABLE	0x4000	/* BCM4313's external PA */
+#define B43_MHF5_4313_GPIOCTRL	0x0001	/* BCM4313's BT switch GPIOs */
 
 /* Firmware capabilities field in SHM (Opensource firmware only) */
 #define B43_FWCAPA_HWCRYPTO	0x0001
@@ -1017,6 +1027,9 @@ struct b43_wldev {
 	bool qos_enabled;		/* TRUE, if QoS is used. */
 	bool hwcrypto_enabled;		/* TRUE, if HW crypto acceleration is enabled. */
 	bool use_pio;			/* TRUE if next init should use PIO */
+	/* TX FIFO sizes in 256-byte blocks, BK/BE/VI/VO/BCMC/ATIM, as
+	 * b43_txfifo_init_ht() set them; NULL where it did not. */
+	const u8 *txfifo_blocks;
 	/* HT TX and RX core masks; on an N-PHY core, core init applies them. */
 	u8 txchain;
 	u8 rxchain;
@@ -1124,8 +1137,7 @@ struct b43_wldev {
 	unsigned int rx_count;
 #endif
 	/*
-	 * Shadow of the five HOSTFn shared-memory words (b43_mhf_maskset()),
-	 * the AC-PHY's: b43_hf_read() and b43_hf_write() go to the cells.
+	 * Shadow of the five HOSTFn shared-memory words (b43_mhf_maskset()).
 	 *
 	 * The stock driver keeps the same shadow and writes the cell only when
 	 * the word changes, with the clock up and on the current band, so an
@@ -1145,11 +1157,12 @@ struct b43_wldev {
 	bool mhf_hold;
 	/*
 	 * The rate table's direct maps, OFDM and CCK, as wl reads them once at
-	 * the up (b43_rate_dirmap_read()): the AC-PHY's basic rate map takes
-	 * its pointers from here.
+	 * the up (b43_rate_dirmap_read()): the basic rate map takes its
+	 * pointers from here.
 	 */
 	u16 dirmap_ofdm[16];
 	u16 dirmap_cck[16];
+	bool dirmap_read;
 };
 
 /* Data structure for the WLAN parts (802.11 cores) of the b43 chip. */
@@ -1297,11 +1310,22 @@ static inline struct b43_wldev *dev_to_b43_wldev(struct device *dev)
 }
 
 /* A pre-AC core b43 runs with HT: an N-PHY one of b43_nphy_ht_cores[], an
- * HT-PHY or an LCN40-PHY. */
+ * HT-PHY, an LCN-PHY or an LCN40-PHY. */
 static inline bool b43_ht_core(struct b43_wldev *dev)
 {
 	return dev->phy.nphy_ht || dev->phy.type == B43_PHYTYPE_HT ||
+	       dev->phy.type == B43_PHYTYPE_LCN ||
 	       dev->phy.type == B43_PHYTYPE_LCN40;
+}
+
+/*
+ * Whether the antenna field of PHY TX control word 0 holds the mask of TX
+ * cores: on the pre-AC cores with HT but the LCN-PHY, whose wl writes an
+ * antenna there (brcmsmac's _brcms_c_stf_phy_txant_upd()).
+ */
+static inline bool b43_phyctl_coremask(struct b43_wldev *dev)
+{
+	return b43_ht_core(dev) && dev->phy.type != B43_PHYTYPE_LCN;
 }
 
 /* HT on a pre-AC core, as b43_setup_bands() declared it to mac80211. */

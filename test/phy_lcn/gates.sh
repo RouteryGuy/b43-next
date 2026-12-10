@@ -61,38 +61,8 @@ python3 ../unit/cmp_skip.py "$T/attach.phy.ops" "$T/attach.phy.trace" \
 	sed '1s/^raw      /PHY+radio/'
 
 # The channel switches of wl's second scan, every 2.4 GHz channel but 14,
-# with the init's calibration results as wl holds them (calres.py): each
-# window from the switch's first PHY operation (0x780) to the op before the
-# MAC is enabled again, in a file of its own.
-python3 - "$ops" "$T" > "$T/switches" <<'PY'
-import re, sys
-from calres import CalRes
-sfo = {965 + 2 * c: c + 1 for c in range(13)}
-tunes = start = 0
-cal = CalRes()
-for line in open(sys.argv[1]):
-    cal.feed(line)
-    f = line.split()
-    if len(f) < 5:
-        continue
-    n = int(f[1][1:])
-    if ' PHY.WR addr=0x0657 ' in line:
-        tunes += 1
-        if tunes > 14:
-            ch = sfo[int(f[5].split('=')[1], 16)]
-    if tunes < 14:
-        continue
-    if ' PHY.RD addr=0x0780 ' in line and not start:
-        start, win, env = n, [], cal.env()
-    if tunes > 14 and start and re.search(r'MAC\.MCTRL val=0x\w*[13579bdf]\s*$', line):
-        open('%s/sw%d.ops' % (sys.argv[2], ch), 'w').writelines(win)
-        print(start, n - 1, ch, env)
-        start = 0
-        if ch == 13:
-            break
-    if start:
-        win.append(line)
-PY
+# with the init's calibration results as wl holds them (switches.py).
+python3 switches.py "$ops" "$T" 14 13 > "$T/switches"
 printf '\n%-8s %-14s %s\n' channel ops PHY+radio
 while read first last ch cal; do
 	env $cal LCN_CHANNEL=$ch \
@@ -112,28 +82,7 @@ done < "$T/switches"
 # control or estimate. Each turn's ops go to a file of their own, and its
 # PHY and radio operations are compared value for value.
 mkdir -p "$T/wd"
-python3 - "$ops" "$T/wd" > "$T/watchdogs" <<'PY'
-import re, sys
-op = re.compile(r'#(\d+)\s+cpu\d+ (\S+) (?:addr|off)=0x([0-9a-f]+) val=0x([0-9a-f]+)')
-lines, ops = [], []
-for line in open(sys.argv[1]):
-    m = op.search(line)
-    if m and not (m[2] == 'REG.RD' and m[3] == '0160'):
-        lines.append(line)
-        ops.append((int(m[1]), m[2], int(m[3], 16), int(m[4], 16)))
-cnt = 0
-for i, (n, cls, a, v) in enumerate(ops[:-2]):
-    shm = ops[i + 1][1:3] == ('OBJ.RD', 0xe0)
-    if cls == 'RAD.WR' and a == 0x11f and shm:
-        cnt = ops[i + 1][3]
-    if (cls, a) == ('PHY.RD', 0x4a4) and shm and \
-            ops[i + 2][1:3] == ('PHY.RD', 0x4a5):
-        j = next(k for k in range(i, len(ops)) if ops[k][1:3] == ('PHY.RD', 0x477))
-        open('%s/%d.ops' % (sys.argv[2], n), 'w').writelines(lines[i:j + 1])
-        print(n, ops[j][0], cnt)
-        if any(o[1:3] == ('PHY.WR', 0x4a4) for o in ops[i:j]):
-            cnt = ops[i + 1][3]
-PY
+python3 watchdogs.py "$ops" "$T/wd" > "$T/watchdogs"
 pass=0 all=0
 while read first last cnt; do
 	all=$((all + 1))

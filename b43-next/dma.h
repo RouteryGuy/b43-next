@@ -201,10 +201,13 @@ struct b43_dmadesc_generic {
 #define B43_AMPDU_TX_MAX_PENDING	2
 /* The bytes an A-MPDU loads into the TX FIFO before it is sent grow by
  * B43_AMPDU_TX_PRELOAD_STEP after every B43_AMPDU_TX_UNDERFLOWS FIFO
- * underflows, up to the BE FIFO (98 blocks of 256 bytes) less 2048. */
+ * underflows, up to the ring's FIFO less B43_AMPDU_TX_PRELOAD_RSVD, as
+ * brcmsmac keeps them; where b43 did not size the FIFOs, up to the
+ * BCM43227's BE FIFO, 98 blocks. */
 #define B43_AMPDU_TX_PRELOAD_STEP	1000
 #define B43_AMPDU_TX_UNDERFLOWS		10
-#define B43_AMPDU_TX_MAX_PRELOAD	(98 * 256 - 2048)
+#define B43_AMPDU_TX_PRELOAD_RSVD	2048
+#define B43_AMPDU_TX_DEF_FIFO_BLOCKS	98
 
 /* Pointer poison */
 #define B43_DMA_PTR_POISON		((void *)ERR_PTR(-ENOMEM))

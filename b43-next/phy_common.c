@@ -124,10 +124,11 @@ int b43_phy_init(struct b43_wldev *dev)
 
 	/*
 	 * The HT-PHY tuned the channel when its radio came on, before the
-	 * init, and the LCN40-PHY's init tunes it before its calibrations:
-	 * their stock drivers do not tune it again.
+	 * init, and the LCN-PHY's and LCN40-PHY's inits tune it before their
+	 * calibrations: their stock drivers do not tune it again.
 	 */
-	if (phy->type != B43_PHYTYPE_HT && phy->type != B43_PHYTYPE_LCN40) {
+	if (phy->type != B43_PHYTYPE_HT && phy->type != B43_PHYTYPE_LCN &&
+	    phy->type != B43_PHYTYPE_LCN40) {
 		err = b43_switch_channel(dev, phy->channel);
 		if (err) {
 			b43err_restart(dev->wl,
@@ -230,8 +231,12 @@ static inline void assert_mac_suspended(struct b43_wldev *dev)
 {
 	if (!B43_DEBUG)
 		return;
-	/* The AC and LCN40 PHYs check the MAC state at their entry points */
+	/*
+	 * The AC and LCN40 PHYs check the MAC state at their entry points; the
+	 * LCN-PHY's watchdog reads the PHY with the MAC enabled
+	 */
 	if (dev->phy.type == B43_PHYTYPE_AC ||
+	    dev->phy.type == B43_PHYTYPE_LCN ||
 	    dev->phy.type == B43_PHYTYPE_LCN40)
 		return;
 	if ((b43_status(dev) >= B43_STAT_INITIALIZED) &&
@@ -245,7 +250,7 @@ static inline void assert_mac_suspended(struct b43_wldev *dev)
 u16 b43_radio_read(struct b43_wldev *dev, u16 reg)
 {
 	assert_mac_suspended(dev);
-	dev->phy.writes_counter = 0;
+	dev->phy.writes_counter = 1;
 	return dev->phy.ops->radio_read(dev, reg);
 }
 
@@ -296,7 +301,7 @@ bool b43_radio_wait_value(struct b43_wldev *dev, u16 offset, u16 mask,
 u16 b43_phy_read(struct b43_wldev *dev, u16 reg)
 {
 	assert_mac_suspended(dev);
-	dev->phy.writes_counter = 0;
+	dev->phy.writes_counter = 1;
 
 	if (dev->phy.ops->phy_read)
 		return dev->phy.ops->phy_read(dev, reg);
@@ -328,24 +333,12 @@ void b43_phy_copy(struct b43_wldev *dev, u16 destreg, u16 srcreg)
 
 void b43_phy_mask(struct b43_wldev *dev, u16 offset, u16 mask)
 {
-	if (dev->phy.ops->phy_maskset) {
-		assert_mac_suspended(dev);
-		dev->phy.ops->phy_maskset(dev, offset, mask, 0);
-	} else {
-		b43_phy_write(dev, offset,
-			      b43_phy_read(dev, offset) & mask);
-	}
+	b43_phy_maskset(dev, offset, mask, 0);
 }
 
 void b43_phy_set(struct b43_wldev *dev, u16 offset, u16 set)
 {
-	if (dev->phy.ops->phy_maskset) {
-		assert_mac_suspended(dev);
-		dev->phy.ops->phy_maskset(dev, offset, 0xFFFF, set);
-	} else {
-		b43_phy_write(dev, offset,
-			      b43_phy_read(dev, offset) | set);
-	}
+	b43_phy_maskset(dev, offset, 0xFFFF, set);
 }
 
 void b43_phy_maskset(struct b43_wldev *dev, u16 offset, u16 mask, u16 set)
@@ -353,6 +346,7 @@ void b43_phy_maskset(struct b43_wldev *dev, u16 offset, u16 mask, u16 set)
 	if (dev->phy.ops->phy_maskset) {
 		assert_mac_suspended(dev);
 		dev->phy.ops->phy_maskset(dev, offset, mask, set);
+		dev->phy.writes_counter = 1;
 	} else {
 		b43_phy_write(dev, offset,
 			      (b43_phy_read(dev, offset) & mask) | set);
@@ -598,8 +592,7 @@ int b43_phy_shm_tssi_read(struct b43_wldev *dev, u16 shm_offset)
 	average = (a + b + c + d + 2) / 4;
 	if (is_ofdm) {
 		/* Adjust for CCK-boost */
-		if (b43_shm_read16(dev, B43_SHM_SHARED, B43_SHM_SH_HOSTF1)
-		    & B43_HF_CCKBOOST)
+		if (b43_hf_read(dev) & B43_HF_CCKBOOST)
 			average = (average >= 13) ? (average - 13) : 0;
 	}
 

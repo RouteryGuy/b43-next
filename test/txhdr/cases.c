@@ -46,6 +46,8 @@ static const struct dev_spec devs[] = {
 	  2462, 2462, NL80211_CHAN_WIDTH_20, 7, 7, true },
 	{ "ht-40", B43_PHYTYPE_HT, false, &b43_hdr_598, NL80211_BAND_2GHZ,
 	  2437, 2447, NL80211_CHAN_WIDTH_40, 7, 7, true },
+	{ "lcn-20", B43_PHYTYPE_LCN, false, &b43_hdr_598, NL80211_BAND_2GHZ,
+	  2437, 2437, NL80211_CHAN_WIDTH_20, 1, 1, true },
 	{ "ac-2g", B43_PHYTYPE_AC, false, &b43_ac_hdr_784, NL80211_BAND_2GHZ,
 	  2437, 2437, NL80211_CHAN_WIDTH_20, 3, 3, true },
 	{ "ac-5g80", B43_PHYTYPE_AC, false, &b43_ac_hdr_784, NL80211_BAND_5GHZ,

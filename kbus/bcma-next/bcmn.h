@@ -91,6 +91,8 @@
 #define bcmn_pmu_spuravoid_pllupdate bcma_pmu_spuravoid_pllupdate
 #define bcmn_read16 bcma_read16
 #define bcmn_read32 bcma_read32
+#define BCMN_RESET_CTL BCMA_RESET_CTL
+#define BCMN_RESET_ST BCMA_RESET_ST
 #define bcmn_set_drvdata bcma_set_drvdata
 #define bcmn_write16 bcma_write16
 #define bcmn_write32 bcma_write32

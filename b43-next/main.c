@@ -622,7 +622,30 @@ static void b43_ram_seq_write(struct b43_wldev *dev, struct b43_ram_seq *seq,
 	seq->next = offset + sizeof(u32);
 }
 
-/* A template word: in sequence on the AC cores, one by one on the others. */
+/*
+ * Whether wl writes the template RAM of this core in sequence, the pointer
+ * once and then the words: the AC's and the LCN-PHY's, in their captures.
+ */
+bool b43_ram_in_sequence(struct b43_wldev *dev)
+{
+	return dev->phy.type == B43_PHYTYPE_AC ||
+	       dev->phy.type == B43_PHYTYPE_LCN;
+}
+
+/* brcms_b_write_template_ram(): the pointer, the byte order, the words */
+static void b43_ram_write_buf(struct b43_wldev *dev, u16 offset,
+			      const u32 *buf, unsigned int n)
+{
+	unsigned int i;
+	bool swap;
+
+	b43_write32(dev, B43_MMIO_RAM_CONTROL, offset);
+	swap = b43_read32(dev, B43_MMIO_MACCTL) & B43_MACCTL_BE;
+	for (i = 0; i < n; i++)
+		b43_write32(dev, B43_MMIO_RAM_DATA, swap ? swab32(buf[i]) : buf[i]);
+}
+
+/* A template word: in sequence where wl writes so, one by one elsewhere. */
 void b43_tpl_write(struct b43_wldev *dev, struct b43_ram_seq *seq,
 		   u16 offset, u32 val)
 {
@@ -749,31 +772,18 @@ void b43_mhf_maskset(struct b43_wldev *dev, unsigned int slot, u16 mask,
 		b43_mhf_write(dev, slot);
 }
 
-/* Read HostFlags */
+/* The first three words as one value, the B43_HF_* flags */
 u64 b43_hf_read(struct b43_wldev *dev)
 {
-	u64 ret;
-
-	ret = b43_shm_read16(dev, B43_SHM_SHARED, B43_SHM_SH_HOSTF3);
-	ret <<= 16;
-	ret |= b43_shm_read16(dev, B43_SHM_SHARED, B43_SHM_SH_HOSTF2);
-	ret <<= 16;
-	ret |= b43_shm_read16(dev, B43_SHM_SHARED, B43_SHM_SH_HOSTF1);
-
-	return ret;
+	return (u64)dev->mhfs[2] << 32 | (u64)dev->mhfs[1] << 16 |
+	       dev->mhfs[0];
 }
 
-/* Write HostFlags */
 void b43_hf_write(struct b43_wldev *dev, u64 value)
 {
-	u16 lo, mi, hi;
-
-	lo = FIELD_GET(GENMASK_ULL(15, 0), value);
-	mi = FIELD_GET(GENMASK_ULL(31, 16), value);
-	hi = FIELD_GET(GENMASK_ULL(47, 32), value);
-	b43_shm_write16(dev, B43_SHM_SHARED, B43_SHM_SH_HOSTF1, lo);
-	b43_shm_write16(dev, B43_SHM_SHARED, B43_SHM_SH_HOSTF2, mi);
-	b43_shm_write16(dev, B43_SHM_SHARED, B43_SHM_SH_HOSTF3, hi);
+	b43_mhf_maskset(dev, 0, 0, FIELD_GET(GENMASK_ULL(15, 0), value));
+	b43_mhf_maskset(dev, 1, 0, FIELD_GET(GENMASK_ULL(31, 16), value));
+	b43_mhf_maskset(dev, 2, 0, FIELD_GET(GENMASK_ULL(47, 32), value));
 }
 
 void b43_tsf_read(struct b43_wldev *dev, u64 *tsf)
@@ -1269,11 +1279,12 @@ static void b43_set_slot_time(struct b43_wldev *dev, u16 slot_time)
 	 * is still left alone on those cores. From revision 42 both are
 	 * written on either band, the IFS slot register first: the bus
 	 * captures of the agcombo (7.14) and of the MacBookAir6,1 (6.30) write
-	 * 0x0207 and then 9 on 5 GHz.
+	 * 0x0207 and then 9 on 5 GHz. The BCM43227 takes both too: without it
+	 * the shared-memory slot time stays 20 us in a short-slot BSS. The
+	 * BCM4313's wl writes both, as brcms_b_update_slot_timing().
 	 */
-	/* The BCM43227 takes both too: without it the shared-memory slot time
-	 * stays 20 us in a short-slot BSS. */
-	if (dev->dev->core_rev >= 42 || dev->phy.nphy_ht) {
+	if (dev->dev->core_rev >= 42 || dev->phy.nphy_ht ||
+	    dev->phy.type == B43_PHYTYPE_LCN) {
 		b43_write16(dev, B43_MMIO_IFSSLOT, 510 + slot_time);
 		b43_shm_write16(dev, B43_SHM_SHARED, B43_SHM_SH_SLOTT,
 				slot_time);
@@ -1319,8 +1330,11 @@ void b43_dummy_transmission(struct b43_wldev *dev, bool ofdm, bool pa_on)
 		buffer[0] = 0x000B846E;
 	}
 
-	for (i = 0; i < 5; i++)
-		b43_ram_write(dev, i * 4, buffer[i]);
+	if (b43_ram_in_sequence(dev))
+		b43_ram_write_buf(dev, 0, buffer, ARRAY_SIZE(buffer));
+	else
+		for (i = 0; i < ARRAY_SIZE(buffer); i++)
+			b43_ram_write(dev, i * 4, buffer[i]);
 
 	b43_write16(dev, B43_MMIO_XMTSEL, 0x0000);
 
@@ -2417,11 +2431,10 @@ u8 b43_ieee80211_antenna_sanitize(struct b43_wldev *dev,
 u16 b43_antenna_to_phyctl(struct b43_wldev *dev, int antenna)
 {
 	/*
-	 * On the pre-AC cores with HT the field holds the mask of TX cores:
-	 * 0x01c0 in wl's ACK/CTS, probe response and beacon words on the
-	 * R6400 v1's three.
+	 * The mask of TX cores: 0x01c0 in wl's ACK/CTS, probe response and
+	 * beacon words on the R6400 v1's three.
 	 */
-	if (b43_ht_core(dev))
+	if (b43_phyctl_coremask(dev))
 		return FIELD_PREP(B43_TXH_PHY_ANT, dev->txchain);
 
 	switch (antenna) {
@@ -2435,6 +2448,9 @@ u16 b43_antenna_to_phyctl(struct b43_wldev *dev, int antenna)
 		return B43_TXH_PHY_ANT3;
 	case B43_ANTENNA_AUTO0:
 	case B43_ANTENNA_AUTO1:
+		/* brcmsmac's _brcms_c_stf_phy_txant_upd(), as wl writes it */
+		if (dev->phy.type == B43_PHYTYPE_LCN)
+			return B43_TXH_PHY_ANT_LCN_LAST;
 		return B43_TXH_PHY_ANT01AUTO;
 	}
 	B43_WARN_ON(1);
@@ -3020,6 +3036,41 @@ static void b43_gpio_init_ac(struct b43_wldev *dev)
 }
 #endif
 
+/* A BCM4313 BT board from rev 0x1250, brcmsmac's p250 */
+static bool b43_4313_p250(struct b43_wldev *dev)
+{
+	return dev->dev->bus_sprom->boardflags_hi & B43_BFH_FEM_BT &&
+	       dev->dev->board_rev >= 0x1250;
+}
+
+static bool b43_4313_epa(struct b43_wldev *dev)
+{
+	return dev->dev->chip_id == 0x4313 &&
+	       dev->dev->bus_sprom->boardflags_lo & B43_BFL_FEM;
+}
+
+/*
+ * wl's on a BCM4313, as brcmsmac's with BFL_FEM: MHF4_EXTPA_ENABLE with a
+ * FEM but on the p250 boards, MHF5_4313_GPIOCTRL on the other BT boards,
+ * those without a FEM (the CQ57) too: the virtual CQ57's runs with
+ * BFL_FEM, BFH_FEM_BT and the board rev changed. HOSTF4 0x0040 is there
+ * but with boardflags2 bit 14, HOSTF5 0x0080 with any boardflags.
+ */
+static void b43_4313_hostflags(struct b43_wldev *dev)
+{
+	if (dev->dev->chip_id != 0x4313)
+		return;
+	if (!(dev->dev->bus_sprom->boardflags2_lo & 0x4000))
+		b43_mhf_maskset(dev, 3, 0xffff, 0x0040);
+	b43_mhf_maskset(dev, 4, 0xffff, 0x0080);
+	if (b43_4313_epa(dev) && !b43_4313_p250(dev))
+		b43_mhf_maskset(dev, 3, (u16)~B43_MHF4_EXTPA_ENABLE,
+				B43_MHF4_EXTPA_ENABLE);
+	else if (dev->dev->bus_sprom->boardflags_hi & B43_BFH_FEM_BT)
+		b43_mhf_maskset(dev, 4, (u16)~B43_MHF5_4313_GPIOCTRL,
+				B43_MHF5_4313_GPIOCTRL);
+}
+
 static int b43_gpio_init(struct b43_wldev *dev)
 {
 #ifdef CONFIG_B43_NEXT_SSB
@@ -3058,6 +3109,18 @@ static int b43_gpio_init(struct b43_wldev *dev)
 		/* BT Coexistance Out */
 		mask |= 0x0100;
 		set |= 0x0100;
+	}
+	if (b43_4313_epa(dev)) {
+		/*
+		 * The external PA's enable, brcmsmac's ai_epa_4313war(); wl
+		 * also takes gpio 5 on BT boards from rev 0x1250
+		 */
+		mask |= 0x0040;
+		set |= 0x0040;
+		if (b43_4313_p250(dev)) {
+			mask |= 0x0020;
+			set |= 0x0020;
+		}
 	}
 	if (dev->dev->bus_sprom->boardflags_lo & B43_BFL_PACTRL) {
 		/* PA is controlled by gpio 9, let ucode handle it */
@@ -3428,7 +3491,12 @@ static void b43_set_phytxctl_defaults(struct b43_wldev *dev)
 {
 	u16 ctl = 0;
 
-	if (!dev->fw.layout.phytxctl_shm)
+	/*
+	 * The BCM4313's wl keeps the initvals' words and sets only their
+	 * antenna, which b43_mgmtframe_txantenna() does
+	 * (brcms_c_ucode_txant_set()).
+	 */
+	if (!dev->fw.layout.phytxctl_shm || dev->phy.type == B43_PHYTYPE_LCN)
 		return;
 
 	ctl |= B43_TXH_PHY_ENC_CCK;
@@ -3488,14 +3556,27 @@ static void b43_mgmtframe_txantenna(struct b43_wldev *dev, int antenna)
 		return;
 	ant = b43_antenna_to_phyctl(dev, antenna);
 
-	/* For ACK/CTS */
-	tmp = b43_shm_read16(dev, B43_SHM_SHARED, B43_SHM_SH_ACKCTSPHYCTL);
-	tmp = (tmp & ~B43_TXH_PHY_ANT) | ant;
-	b43_shm_write16(dev, B43_SHM_SHARED, B43_SHM_SH_ACKCTSPHYCTL, tmp);
-	/* For Probe Resposes */
+	/* Probe responses, then ACK/CTS, as brcms_c_ucode_txant_set() */
 	tmp = b43_shm_read16(dev, B43_SHM_SHARED, B43_SHM_SH_PRPHYCTL);
 	tmp = (tmp & ~B43_TXH_PHY_ANT) | ant;
 	b43_shm_write16(dev, B43_SHM_SHARED, B43_SHM_SH_PRPHYCTL, tmp);
+	tmp = b43_shm_read16(dev, B43_SHM_SHARED, B43_SHM_SH_ACKCTSPHYCTL);
+	tmp = (tmp & ~B43_TXH_PHY_ANT) | ant;
+	b43_shm_write16(dev, B43_SHM_SHARED, B43_SHM_SH_ACKCTSPHYCTL, tmp);
+
+	/*
+	 * The BCM4313's wl then answers on antenna 0, on antenna 1 with
+	 * boardflags2 bit 23 (#31517 of the CQ57's attach)
+	 */
+	if (dev->dev->chip_id == 0x4313 && antenna == B43_ANTENNA_DEFAULT) {
+		if (dev->dev->bus_sprom->boardflags2_hi & B43_BFH2_4313_RSP_ANT1)
+			ant = B43_TXH_PHY_ANT_LCN1;
+		else
+			ant = B43_TXH_PHY_ANT_LCN0;
+		tmp = (tmp & ~B43_TXH_PHY_ANT) | ant;
+		b43_shm_write16(dev, B43_SHM_SHARED,
+				B43_SHM_SH_ACKCTSPHYCTL, tmp);
+	}
 }
 
 
@@ -3647,7 +3728,18 @@ static void b43_bsinit_ac(struct b43_wldev *dev)
 
 static int b43_bsinit(struct b43_wldev *dev)
 {
-	int err = b43_upload_initvals_band(dev);
+	unsigned int slot;
+	int err;
+
+	/*
+	 * brcms_c_ucode_bsinit(): the five words, then the band's initvals.
+	 * Under @mhf_hold, the AC-PHY's first bring-up, they go out from its
+	 * own point, see b43_phy_ac_cold_mac_preamble().
+	 */
+	if (!dev->mhf_hold)
+		for (slot = 0; slot < ARRAY_SIZE(b43_hostf_regs); slot++)
+			b43_mhf_write(dev, slot);
+	err = b43_upload_initvals_band(dev);
 
 	if (!err && dev->phy.type == B43_PHYTYPE_AC)
 		b43_bsinit_ac(dev);
@@ -3797,13 +3889,14 @@ static int b43_chip_init(struct b43_wldev *dev)
 
 	/*
 	 * Initialize the MAC control. The AC's stock drivers, 6.30 and 7.14,
-	 * and the HT-PHY's 7.14 on the R6400 v1 (0x04000400) keep the ucode
-	 * awake here and never set SHM_ENABLED, nor does brcmsmac
-	 * (MCTL_SHM_EN); shared memory is reached through the object window
-	 * all the same.
+	 * the HT-PHY's 7.14 on the R6400 v1 (0x04000400) and the LCN-PHY's
+	 * 6.30 on the CQ57 (0x04000404) keep the ucode awake here and never
+	 * set SHM_ENABLED, nor does brcmsmac (MCTL_SHM_EN); shared memory is
+	 * reached through the object window all the same.
 	 */
 	macctl = B43_MACCTL_IHR_ENABLED;
-	if (dev->phy.type == B43_PHYTYPE_AC || dev->phy.type == B43_PHYTYPE_HT)
+	if (dev->phy.type == B43_PHYTYPE_AC || dev->phy.type == B43_PHYTYPE_HT ||
+	    dev->phy.type == B43_PHYTYPE_LCN)
 		macctl |= B43_MACCTL_AWAKE;
 	else
 		macctl |= B43_MACCTL_SHM_ENABLED;
@@ -3827,6 +3920,12 @@ static int b43_chip_init(struct b43_wldev *dev)
 		goto err_gpio_clean;
 
 	b43dbg(dev->wl, "init: band initvals\n");
+	/*
+	 * EDCF too, once the microcode has decided it. The AC-PHY's goes in at
+	 * its bring-up point, see b43_phy_ac_cold_mac_preamble().
+	 */
+	if (dev->qos_enabled && phy->type != B43_PHYTYPE_AC)
+		b43_hf_write(dev, b43_hf_read(dev) | B43_HF_EDCF);
 	err = b43_bsinit(dev);
 	if (err)
 		goto err_gpio_clean;
@@ -4066,39 +4165,20 @@ static void b43_periodic_tasks_setup(struct b43_wldev *dev)
 	INIT_DELAYED_WORK(&dev->ampdu_kick_work, b43_ampdu_kick_work);
 }
 
-/* Check if communication with the device works correctly. */
+/* Check if communication with the device works correctly, as brcmsmac's
+ * brcms_b_validate_chip_access() and wl do. */
 static int b43_validate_chipaccess(struct b43_wldev *dev)
 {
-	u32 v, expected, backup0, backup4;
+	u32 v, expected, backup;
 
-	backup0 = b43_shm_read32(dev, B43_SHM_SHARED, 0);
-	backup4 = b43_shm_read32(dev, B43_SHM_SHARED, 4);
-
-	/* Check for read/write and endianness problems. */
-	b43_shm_write32(dev, B43_SHM_SHARED, 0, 0x55AAAA55);
-	if (b43_shm_read32(dev, B43_SHM_SHARED, 0) != 0x55AAAA55)
-		goto error;
+	backup = b43_shm_read32(dev, B43_SHM_SHARED, 0);
 	b43_shm_write32(dev, B43_SHM_SHARED, 0, 0xAA5555AA);
 	if (b43_shm_read32(dev, B43_SHM_SHARED, 0) != 0xAA5555AA)
 		goto error;
-
-	/* Check if unaligned 32bit SHM_SHARED access works properly.
-	 * However, don't bail out on failure, because it's noncritical. */
-	b43_shm_write16(dev, B43_SHM_SHARED, 0, 0x1122);
-	b43_shm_write16(dev, B43_SHM_SHARED, 2, 0x3344);
-	b43_shm_write16(dev, B43_SHM_SHARED, 4, 0x5566);
-	b43_shm_write16(dev, B43_SHM_SHARED, 6, 0x7788);
-	if (b43_shm_read32(dev, B43_SHM_SHARED, 2) != 0x55663344)
-		b43warn(dev->wl, "Unaligned 32bit SHM read access is broken\n");
-	b43_shm_write32(dev, B43_SHM_SHARED, 2, 0xAABBCCDD);
-	if (b43_shm_read16(dev, B43_SHM_SHARED, 0) != 0x1122 ||
-	    b43_shm_read16(dev, B43_SHM_SHARED, 2) != 0xCCDD ||
-	    b43_shm_read16(dev, B43_SHM_SHARED, 4) != 0xAABB ||
-	    b43_shm_read16(dev, B43_SHM_SHARED, 6) != 0x7788)
-		b43warn(dev->wl, "Unaligned 32bit SHM write access is broken\n");
-
-	b43_shm_write32(dev, B43_SHM_SHARED, 0, backup0);
-	b43_shm_write32(dev, B43_SHM_SHARED, 4, backup4);
+	b43_shm_write32(dev, B43_SHM_SHARED, 0, 0x55AAAA55);
+	if (b43_shm_read32(dev, B43_SHM_SHARED, 0) != 0x55AAAA55)
+		goto error;
+	b43_shm_write32(dev, B43_SHM_SHARED, 0, backup);
 
 	if ((dev->dev->core_rev >= 3) && (dev->dev->core_rev <= 10)) {
 		/* The 32bit register shadows the two 16bit registers
@@ -5682,6 +5762,7 @@ void b43_rate_dirmap_read(struct b43_wldev *dev)
 	for (i = 0; i < ARRAY_SIZE(dev->dirmap_cck); i++)
 		dev->dirmap_cck[i] = b43_shm_read16(dev, B43_SHM_SHARED,
 						    B43_SHM_SH_CCKDIRECT + 2 * i);
+	dev->dirmap_read = true;
 }
 
 static void b43_update_basic_rates(struct b43_wldev *dev, u32 brates)
@@ -5721,8 +5802,13 @@ static void b43_update_basic_rates(struct b43_wldev *dev, u32 brates)
 		 * Get the pointer that we need to point to
 		 * from the direct map
 		 */
-		rateptr = b43_shm_read16(dev, B43_SHM_SHARED,
-					 direct + 2 * basic_offset);
+		if (dev->dirmap_read)
+			rateptr = direct == B43_SHM_SH_CCKDIRECT ?
+				  dev->dirmap_cck[basic_offset] :
+				  dev->dirmap_ofdm[basic_offset];
+		else
+			rateptr = b43_shm_read16(dev, B43_SHM_SHARED,
+						 direct + 2 * basic_offset);
 		/* and write it to the basic map */
 		b43_shm_write16(dev, B43_SHM_SHARED, basic + 2 * offset,
 				rateptr);
@@ -5732,7 +5818,7 @@ static void b43_update_basic_rates(struct b43_wldev *dev, u32 brates)
 /*
  * brcms_c_set_ratetable() at the init: the basic rate map of the mandatory
  * rates, the set wl starts with (1, 2, 5.5 and 11 Mb/s with 6, 12 and 24,
- * the compaq-cq57's #32940-#32962), until mac80211 hands its own.
+ * the compaq-cq57's #33252-#33274), until mac80211 hands its own.
  */
 static void b43_basic_rates_init(struct b43_wldev *dev)
 {
@@ -6480,12 +6566,28 @@ static void b43_bluetooth_coext_enable(struct b43_wldev *dev)
 	if (dev->phy.type == B43_PHYTYPE_AC ||
 	    dev->phy.type == B43_PHYTYPE_LCN40)
 		return;
+	/*
+	 * The BCM4313's wl adds HOSTF3 0x0100 and the wires: the 3 wire only
+	 * flag over BTC3WIRE, HOSTF3 0x1000 and ECI without either, which is
+	 * left off as above (the virtual CQ57's, by boardflags2)
+	 */
+	if (dev->phy.type == B43_PHYTYPE_LCN &&
+	    !(sprom->boardflags2_lo & B43_BFL2_BTC3WIRE) &&
+	    !(sprom->boardflags2_hi & B43_BFH2_BTC3WIREONLY))
+		return;
 
 	hf = b43_hf_read(dev);
 	if (sprom->boardflags_lo & B43_BFL_BTCMOD)
 		hf |= B43_HF_BTCOEXALT;
 	else
 		hf |= B43_HF_BTCOEX;
+	if (dev->phy.type == B43_PHYTYPE_LCN) {
+		hf |= B43_HF_4313_BTC;
+		if (sprom->boardflags2_hi & B43_BFH2_BTC3WIREONLY)
+			hf |= B43_HF_4313_BTC3WIREONLY;
+		else
+			hf |= B43_HF_4313_BTC3WIRE;
+	}
 	b43_hf_write(dev, hf);
 }
 
@@ -6526,9 +6628,17 @@ static void b43_set_synth_pu_delay(struct b43_wldev *dev, bool idle)
 	u16 pu_delay;
 
 	/* The time value is in microseconds. The AC cores' stock driver ends
-	 * at 512, the value the AC-PHY writes, with wl 6.30 and 7.14. */
-	pu_delay = dev->phy.type == B43_PHYTYPE_AC ? 512 : 1050;
-	if (b43_is_mode(dev->wl, NL80211_IFTYPE_ADHOC) || idle)
+	 * at 512, the value the AC-PHY writes, with wl 6.30 and 7.14; the
+	 * BCM4313's at 200 (brcmsmac has 300 for the LCN-PHY). */
+	if (dev->phy.type == B43_PHYTYPE_AC)
+		pu_delay = 512;
+	else if (dev->phy.type == B43_PHYTYPE_LCN)
+		pu_delay = 200;
+	else
+		pu_delay = 1050;
+	/* The BCM4313's wl writes its 200 at the up too (#31519) */
+	if ((b43_is_mode(dev->wl, NL80211_IFTYPE_ADHOC) || idle) &&
+	    dev->phy.type != B43_PHYTYPE_LCN)
 		pu_delay = 500;
 	if ((dev->phy.radio_ver == 0x2050) && (dev->phy.radio_rev == 8))
 		pu_delay = max(pu_delay, (u16)2400);
@@ -6651,13 +6761,14 @@ static bool b43_txfifo_set(struct b43_wldev *dev,
  * The TX FIFOs of the pre-AC cores with HT, in 256-byte blocks from block 6,
  * BK/BE/VI/VO/BCMC/ATIM: the BCM43227's, the BCM4331's as wl 7.14 sizes
  * them on the R6400 v1 (mmio-cold), and the BCM43142's as wl sizes them on
- * the HP 2230 (mmio-attach).
+ * the HP 2230 (mmio-attach), the same as wl 6.30 writes for the BCM4313 on
+ * the compaq-cq57, brcmsmac's for core 24.
  */
 static const u8 b43_txfifo_blocks_nphy[6] = { 9, 98, 22, 14, 14, 5 };
 /* Core rev 17, as brcmsmac sizes them */
 static const u8 b43_txfifo_blocks_rev17[6] = { 20, 192, 192, 21, 17, 5 };
 static const u8 b43_txfifo_blocks_htphy[6] = { 150, 223, 223, 21, 17, 5 };
-static const u8 b43_txfifo_blocks_lcn40[6] = { 9, 58, 22, 14, 14, 5 };
+static const u8 b43_txfifo_blocks_lcn[6] = { 9, 58, 22, 14, 14, 5 };
 
 static int b43_txfifo_init_ht(struct b43_wldev *dev)
 {
@@ -6668,6 +6779,7 @@ static int b43_txfifo_init_ht(struct b43_wldev *dev)
 	bool valid = true;
 	int i;
 
+	dev->txfifo_blocks = NULL;
 	if (!b43_bus_is_bcma(dev->dev) || dev->use_pio)
 		return 0;
 	if (b43_nphy_ht_enabled(dev) && dev->dev->core_rev == 17)
@@ -6676,8 +6788,9 @@ static int b43_txfifo_init_ht(struct b43_wldev *dev)
 		blocks = b43_txfifo_blocks_nphy;
 	else if (dev->phy.type == B43_PHYTYPE_HT)
 		blocks = b43_txfifo_blocks_htphy;
-	else if (dev->phy.type == B43_PHYTYPE_LCN40)
-		blocks = b43_txfifo_blocks_lcn40;
+	else if (dev->phy.type == B43_PHYTYPE_LCN ||
+		 dev->phy.type == B43_PHYTYPE_LCN40)
+		blocks = b43_txfifo_blocks_lcn;
 	else
 		return 0;
 	for (i = 0; i < 6; i++) {
@@ -6728,8 +6841,10 @@ static int b43_txfifo_init_ht(struct b43_wldev *dev)
 	if (!valid)
 		return -EIO;
 
-	if (b43_txfifo_set(dev, definition, sizes, selector, shm_control))
+	if (b43_txfifo_set(dev, definition, sizes, selector, shm_control)) {
+		dev->txfifo_blocks = blocks;
 		return 0;
+	}
 	if (b43_read32(dev, B43_MMIO_MACCTL) & B43_MACCTL_ENABLED) {
 		b43err(dev->wl, "Cannot restore TX FIFOs with MAC enabled\n");
 		return -EIO;
@@ -6807,6 +6922,9 @@ static int b43_wireless_core_init(struct b43_wldev *dev)
 		if (err)
 			goto err_busdown;
 	}
+	/* In the host flags before the bsinit writes them, as wl's attach */
+	b43_bluetooth_coext_enable(dev);
+	b43_4313_hostflags(dev);
 	err = b43_chip_init(dev);
 	if (err)
 		goto err_busdown;
@@ -6875,7 +6993,10 @@ static int b43_wireless_core_init(struct b43_wldev *dev)
 	 * The values are the same on a BCM4352 and a BCM4360, on every channel
 	 * and both driver versions, so none is board data; most are known only
 	 * by their b43.h names. wl writes the same on the BCM43142 but for
-	 * HOSTF5 bit 3 (mmio-attach). A cell the stock driver writes more than
+	 * HOSTF5 bit 3 (mmio-attach). The burst size and the antenna count are
+	 * brcms_b_coreinit()'s; the BCM4313's wl writes them and RFATT as
+	 * well, and 0x003c, the A-MPDU watchdog, only with HT (as
+	 * b43_chip_init_mac() does). A cell the stock driver writes more than
 	 * once (host flags 4 and 5 gain bits as it goes) takes its final value:
 	 * the end state matches, not the order. The beacon TSF offset depends on
 	 * the mode, see b43_adjust_opmode(). HOSTF4 bit 5 turns on the
@@ -6891,15 +7012,22 @@ static int b43_wireless_core_init(struct b43_wldev *dev)
 	 * and so is HOSTF5 bit 15, with which the microcode keeps probe
 	 * requests for itself.
 	 */
-	if (dev->dev->core_rev >= 42 || phy->type == B43_PHYTYPE_LCN40) {
+	if (dev->dev->core_rev >= 42 || phy->type == B43_PHYTYPE_LCN ||
+	    phy->type == B43_PHYTYPE_LCN40) {
 		b43_shm_write16(dev, B43_SHM_SHARED,
 				B43_SHM_SH_MAXBFRAMES, 8);
 		b43_shm_write16(dev, B43_SHM_SHARED,
 				B43_SHM_SH_ANTSWAP, 0x000a);
-		b43_shm_write16(dev, B43_SHM_SHARED,
-				B43_SHM_SH_DEFAULTIV, 0x000a);
+		if (phy->type != B43_PHYTYPE_LCN)
+			b43_shm_write16(dev, B43_SHM_SHARED,
+					B43_SHM_SH_DEFAULTIV, 0x000a);
 		b43_shm_write16(dev, B43_SHM_SHARED,
 				B43_SHM_SH_RFATT, 0x0480);
+	}
+	/* The AC-PHY scans them in b43_phy_ac_op_switch_channel() */
+	if (phy->type == B43_PHYTYPE_LCN)
+		b43_rate_dirmap_read(dev);
+	if (dev->dev->core_rev >= 42 || phy->type == B43_PHYTYPE_LCN40) {
 		if (phy->type == B43_PHYTYPE_LCN40)
 			b43_shm_write16(dev, B43_SHM_SHARED,
 					B43_SHM_SH_AGING_THRSH, 0x0320);
@@ -6918,6 +7046,9 @@ static int b43_wireless_core_init(struct b43_wldev *dev)
 	 */
 	if (b43_current_band(dev->wl) == NL80211_BAND_5GHZ)
 		b43_short_slot_timing_enable(dev);
+	else
+		/* Unassociated, as brcmsmac's brcms_c_switch_shortslot() */
+		b43_short_slot_timing_disable(dev);
 
 	/* Disable sending probe responses from firmware.
 	 * Setting the MaxTime to one usec will always trigger
@@ -6984,7 +7115,9 @@ static int b43_wireless_core_init(struct b43_wldev *dev)
 	/* The microcode drops longer frames, by default those over 2352
 	 * bytes: a QoS data frame with CCMP and a 2304-byte MSDU is longer.
 	 * DMA receives them into several buffers. */
-	if (b43_nphy_ht_enabled(dev) && !b43_using_pio_transfers(dev))
+	if ((b43_nphy_ht_enabled(dev) ||
+	     (phy->type == B43_PHYTYPE_LCN && b43_ht_enabled(dev))) &&
+	    !b43_using_pio_transfers(dev))
 		b43_shm_write16(dev, B43_SHM_SHARED, B43_SHM_SH_MAXRXFRMLEN,
 				B43_DMA_RX_MAX_FRAME_LEN);
 	if (dev->phy.nphy_ht)
@@ -6995,7 +7128,6 @@ static int b43_wireless_core_init(struct b43_wldev *dev)
 	if (phy->type == B43_PHYTYPE_AC)
 		b43_write32(dev, B43_MMIO_UNK_3DC, 10000000);
 	b43_set_synth_pu_delay(dev, 1);
-	b43_bluetooth_coext_enable(dev);
 
 	b43_bus_powerup(dev, !(sprom->boardflags_lo & B43_BFL_XTAL_NOSLOW));
 	/*
@@ -7012,8 +7144,13 @@ static int b43_wireless_core_init(struct b43_wldev *dev)
 	}
 
 	b43dbg(dev->wl, "init: address match and keys\n");
+	/* Wake for every DTIM until mac80211 says otherwise, as brcms_c_init() */
+	b43_set_beacon_listen_interval(dev, 0);
 	b43_upload_card_macaddress(dev);
 	b43_security_init(dev);
+	/* The AC's comes with its PHY's init, see b43_phy_ac_shm_mac_config_block() */
+	if (phy->type != B43_PHYTYPE_AC)
+		b43_shm_mac_config_block(dev, 1, 1);
 	b43_txbf_init(dev);
 
 	/* The AC PHY comes up after the MAC is set up, see b43_chip_init(). */
@@ -7899,7 +8036,9 @@ static int b43_setup_bands(struct b43_wldev *dev,
 		 * announce it: the short guard interval at both widths, CCK
 		 * in a 40 MHz BSS (HT capabilities 0x187f at 40 MHz, 0x083d
 		 * at 20). The LCN40-PHY as wl 7.14's on the HP 2230 at 40 MHz:
-		 * 0x1062, A-MPDU spacing 8 us.
+		 * 0x1062, A-MPDU spacing 8 us. The LCN-PHY as wl 6.30's probe
+		 * requests on the BCM4313 (the virtual CQ57): 0x182c, A-MPDU
+		 * spacing 4 us.
 		 */
 		ht->cap = IEEE80211_HT_CAP_SM_PS | IEEE80211_HT_CAP_SGI_20;
 		if (dev->phy.type == B43_PHYTYPE_HT)
@@ -7907,6 +8046,9 @@ static int b43_setup_bands(struct b43_wldev *dev,
 				   IEEE80211_HT_CAP_GRN_FLD |
 				   IEEE80211_HT_CAP_SUP_WIDTH_20_40 |
 				   IEEE80211_HT_CAP_SGI_40 |
+				   IEEE80211_HT_CAP_DSSSCCK40;
+		if (dev->phy.type == B43_PHYTYPE_LCN)
+			ht->cap |= IEEE80211_HT_CAP_MAX_AMSDU |
 				   IEEE80211_HT_CAP_DSSSCCK40;
 		if (dev->phy.type == B43_PHYTYPE_LCN40)
 			ht->cap |= IEEE80211_HT_CAP_SUP_WIDTH_20_40 |

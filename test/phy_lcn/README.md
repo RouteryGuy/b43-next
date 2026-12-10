@@ -41,11 +41,11 @@ parameters. The second row compares the PHY's and radio's operations only:
 the core's MMIO, shared memory and wrapper accesses are outside a harness
 that compiles no core, and its calls into the core are counted on stderr.
 
-On 2026-11-19, `--min-block 8 --gap-tol 2`:
+On 2026-12-10, `--min-block 8 --gap-tol 2`:
 
 | capture | raw | PHY+radio |
 |---|---|---|
-| attach | 15926/19898 = 80.04% | 15718/16019 = 98.12% |
+| attach | 16000/19868 = 80.53% | 15785/15996 = 98.68% |
 
 The raw score counts wl's core operations, which this harness cannot emit:
 since the core reads the shared memory's address back as wl does, the 785
@@ -59,11 +59,9 @@ the init: the idle TSSI, the TX I/Q-LO and the RX I/Q calibrations, the TX
 power warm-up and the PAPD calibration, and the TX power recalculation of
 mac80211's first config. What b43 does not make yet, in wl's order:
 
-- a few operations of unknown purpose here and there, which no source
-  explains: an RMW of 0x4d0 and 0x478 at the start, of 0x55d before the
-  2064's init and after the RX antenna, of 0x4eb after the 2064's init,
-  and table 7's index 0 read and written back after the recalculation's
-  turn-on;
+- a few operations of unknown purpose, which no source explains: reads of
+  0x4a5, 0x40d and 0x4a2 in the TSSI setup
+  (`../../docs/lcn-retrace-todo.md`);
 - wl polls the I/Q-LO calibration's status (0x451) more often than b43,
   which offsets the reads around each command.
 
@@ -73,17 +71,17 @@ The capture holds wl's scans over channels 1-13 and its associations, all
 on channel 1. `gates.sh` scores every switch of the second scan, where wl
 has its calibration from the init and loads it again on each channel:
 from the switch's first PHY operation to the MAC's enable, flow `switch`,
-with the calibration's results wl holds there (`calres.py`). On 2026-11-19,
-`--min-block 8 --gap-tol 2`, PHY and radio:
+with the calibration's results wl holds there (`switches.py`, `calres.py`).
+On 2026-12-04, `--min-block 8 --gap-tol 2`, PHY and radio:
 
 | channels | PHY+radio |
 |---|---|
-| 2-4, 9-12 | 1606/1609 = 99.81% |
-| 5-8 | 1608/1617 = 99.44% |
-| 13 | 1608/1618 = 99.38% |
+| 2-4, 9-12 | 1609/1609 = 100.00% |
+| 5-8 | 1615/1615 = 100.00% |
+| 13 | 1615/1616 = 99.94% |
 
-What b43 does not make there is the RMWs of unknown purpose of 0x6d1
-(`TODO_LCN.md`).
+What b43 does not make there is the noise measurement's 0x434 on channel
+13 (`../../docs/lcn-retrace-todo.md`).
 
 ## The watchdog
 
@@ -91,7 +89,66 @@ What b43 does not make there is the RMWs of unknown purpose of 0x6d1
 on, 156 in the capture, and runs flow `watchdog` on each, from its read of
 0x4a4 to its read of 0x477, with the frame count wl holds before it: the
 shared memory's TXALLFRM at the control's last turn-on or estimate. The
-turn's PHY operations are compared value for value. On 2026-11-18: 156/156.
+turn's PHY operations are compared value for value. On 2026-12-04: 156/156.
+
+## The virtual CQ57
+
+`vboard.sh` boots wl on b43-tools' x86 board (`$B43_TOOLS/pmap/boot.sh`,
+QEMU's `bcm-board` in `QEMU`) with the CQ57's capture as its reads and
+words of the SROM changed, and scores b43 on the same SROM as `gates.sh`
+does: flow `full` on the attach's window, flow `switch` on each channel
+switch of a scan (`-scan`, channels 2-13, 14 with `jp`, and back to 1).
+The variants are at its head; the CQ57's own (`cq57`) gives the capture's
+score.
+
+```sh
+QEMU=.../qemu-system-x86_64 GATE_TMP=/tmp/vb ./vboard.sh --min-block 8 --gap-tol 2
+```
+
+On 2026-12-10, PHY and radio:
+
+| variant | what | PHY+radio |
+|---|---|---|
+| cq57, nobt, jp | BFH_FEM_BT or not, internal PA; ccode JP | 15785/15996 = 98.68% |
+| epa, epa-mp60, epa-mp72, epa-cck3 | BFL_FEM; maxpwr 60, 72; cck2gpo 0x3333 | 13654/13839 = 98.66% |
+| btepa, btepa-p250 | BFL_FEM and BFH_FEM_BT, board rev 0x1107, 0x1250 | 13656/13841 = 98.66% |
+| temp | tempsense_option 0 | 11439/11708 = 97.70% |
+
+| scan | channels 3-12, 14, 1 | 13 | 2 |
+|---|---|---|---|
+| cq57-scan | 100.00% | 1615/1616 | 1607/1611 |
+| epa-scan | 100.00% | 1559/1560 | 1551/1555 |
+| temp-scan | 100.00% | 1321/1322 | 1312/1314 |
+| jp-scan | 100.00% | 1615/1616 | 1607/1611 |
+
+On 13 the noise measurement's 0x434; on 2, the first switch after the
+init, the calibration's results `switches.py` takes are the init's, which
+wl writes again sign extended there.
+
+What is left is what is left on the CQ57 (the noise measurement, the
+PAPD's reads of unknown purpose), and on `temp` what of the PAPD those
+shift.
+
+### Left up
+
+With `MPC=0` (`$B43_TOOLS/pmap/boot.sh`, a guest with `wlvar`) wl keeps the
+core up and its watchdog runs, every 120 s its calibration included; with
+`WAIT=300` it makes two. Flow `watchdog` with `LCN_CAL_DUE=1` is that turn.
+On 2026-12-04, `--min-block 8 --gap-tol 2`, PHY and radio, the first of
+them (from the turn before it to the next one):
+
+| board | turn | PHY+radio |
+|---|---|---|
+| cq57 | 1 s, estimate, TX I/Q-LO, VCO, idle TSSI, TX gains | 6651/7801 = 85.26% |
+| temp | 1 s, the soft control's index again | identical |
+
+What differs on `cq57` is the replay's: the RF power wl writes from pads it
+reads back off the capture where the table it wrote stands, and the six
+reads of the ADC power-up value (`../../docs/lcn-retrace-todo.md`). A boot
+takes about 25 s,
+but the windows are found by hand (`watchdogs.py` lists the turns, the
+noise measurement's operations sit between them): the runs are not in
+`vboard.sh` yet.
 
 ## Flows
 
@@ -101,7 +158,8 @@ turn's PHY operations are compared value for value. On 2026-11-18: 156/156.
   calibration's results from `LCN_TXIQCC_A`, `LCN_TXIQCC_B`, `LCN_TXDIDQ`,
   `LCN_LOFT0`-`3`, `LCN_RXIQCOMP_A` and `_B`.
 - `watchdog`: `pwork_1sec`, the frame count of the last estimate from
-  `LCN_TSSI_TX_CNT`.
+  `LCN_TSSI_TX_CNT`; with `LCN_CAL_DUE=1` its 120 s turn, the last
+  estimate's index from `LCN_TSSI_IDX`.
 
 ## Environment
 
@@ -110,3 +168,9 @@ turn's PHY operations are compared value for value. On 2026-11-18: 156/156.
 
 The shared memory's reads are served from the window's `OBJ.RD`, without
 ops: they are the core's.
+
+## pmap
+
+`pmap.reads` names, for b43-tools' `pmap/pmap.py`, the reads of the capture
+behind the open items of `../../docs/lcn-retrace-todo.md`, where its map is
+described.

@@ -450,11 +450,17 @@ int b43_upload_microcode(struct b43_wldev *dev)
 	B43_WARN_ON(macctl & B43_MACCTL_PSM_RUN);
 	macctl |= B43_MACCTL_PSM_JMP0;
 	b43_macctl_write(dev, macctl);
-	/* Zero out all microcode PSM registers and shared memory. */
-	for (i = 0; i < 64; i++)
-		b43_shm_write16(dev, B43_SHM_SCRATCH, i, 0);
-	for (i = 0; i < 4096; i += 2)
-		b43_shm_write16(dev, B43_SHM_SHARED, i, 0);
+	/*
+	 * Zero out all microcode PSM registers and shared memory. The
+	 * BCM4313's wl does not: every cell it gives the microcode is in the
+	 * initvals, the bsinitvals, the MAC config block or the host flags.
+	 */
+	if (dev->phy.type != B43_PHYTYPE_LCN) {
+		for (i = 0; i < 64; i++)
+			b43_shm_write16(dev, B43_SHM_SCRATCH, i, 0);
+		for (i = 0; i < 4096; i += 2)
+			b43_shm_write16(dev, B43_SHM_SHARED, i, 0);
+	}
 
 	/* Upload Microcode. */
 	data = (__be32 *) (dev->fw.ucode.data->data + hdr_len);
@@ -492,7 +498,10 @@ int b43_upload_microcode(struct b43_wldev *dev)
 			break;
 		i++;
 		if (i >= 20) {
-			b43err(dev->wl, "Microcode not responding\n");
+			b43err(dev->wl, "Microcode not responding: IRQ reason 0x%08X, psmdebug 0x%08X, SHM rev 0x%04X.%u\n",
+			       tmp, b43_read32(dev, B43_MMIO_PSM_DEBUG),
+			       b43_shm_read16(dev, B43_SHM_SHARED, B43_SHM_SH_UCODEREV),
+			       b43_shm_read16(dev, B43_SHM_SHARED, B43_SHM_SH_UCODEPATCH));
 			b43_print_fw_helptext(dev->wl, 1);
 			err = -ENODEV;
 			goto error;

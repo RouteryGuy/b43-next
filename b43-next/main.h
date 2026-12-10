@@ -73,6 +73,7 @@ struct b43_ram_seq {
 	bool swap;
 };
 
+bool b43_ram_in_sequence(struct b43_wldev *dev);
 void b43_tpl_write(struct b43_wldev *dev, struct b43_ram_seq *seq,
 		   u16 offset, u32 val);
 
@@ -93,6 +94,8 @@ static inline void b43_shm_control_word(struct b43_wldev *dev,
 	control <<= 16;
 	control |= offset;
 	b43_write32(dev, B43_MMIO_SHM_CONTROL, control);
+	/* Read back, as brcms_b_read_objmem() and wl */
+	b43_read32(dev, B43_MMIO_SHM_CONTROL);
 }
 
 u32 b43_shm_read32(struct b43_wldev *dev, u16 routing, u16 offset);

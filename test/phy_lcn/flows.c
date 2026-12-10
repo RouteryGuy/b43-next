@@ -80,6 +80,7 @@ static void fill_sprom(void)
 
 	sprom.revision = lcn_nvram("sromrev", 0);
 	sprom.board_rev = lcn_nvram("boardrev", 0);
+	lcn_nvram_str("ccode", sprom.alpha2, sizeof(sprom.alpha2));
 	sprom.boardflags_lo = bf & 0xffff;
 	sprom.boardflags_hi = bf >> 16;
 	sprom.boardflags2_lo = bf2 & 0xffff;
@@ -118,7 +119,7 @@ static void fill_sprom(void)
 static struct b43_wldev *setup(void)
 {
 	chan.hw_value = lcn_env("LCN_CHANNEL", 1);
-	chan.center_freq = 2407 + 5 * chan.hw_value;
+	chan.center_freq = chan.hw_value == 14 ? 2484 : 2407 + 5 * chan.hw_value;
 	hw.conf.chandef.chan = &chan;
 	hw.conf.chandef.width = NL80211_CHAN_WIDTH_20;
 	hw.conf.chandef.center_freq1 = chan.center_freq;
@@ -145,6 +146,7 @@ static struct b43_wldev *setup(void)
 	busdev.core_rev = 24;
 	busdev.bus_sprom = &sprom;
 	fill_sprom();
+	busdev.board_rev = sprom.board_rev;
 
 	wldev.dev = &busdev;
 	wldev.wl = &wl;
@@ -206,8 +208,16 @@ int lcn_run_flow(const char *name)
 		/* b43_op_config() closes the switch with it */
 		dev->phy.ops->channel_calibrate(dev, false);
 	} else if (!strcmp(name, "watchdog")) {
-		/* A turn of the periodic work, with wl's frame count before it */
+		/*
+		 * A turn of the periodic work, with wl's frame count before it;
+		 * with LCN_CAL_DUE its 120 s one, from the last estimate's index
+		 */
 		dev->phy.lcn->tssi_tx_cnt = lcn_env("LCN_TSSI_TX_CNT", 0);
+		if (lcn_env("LCN_CAL_DUE", 0)) {
+			dev->phy.lcn->tssi_idx = lcn_env("LCN_TSSI_IDX", 0);
+			dev->phy.lcn->cal_done = true;
+			dev->phy.lcn->cal_time = jiffies - B43_LCN_GLACIAL_CAL_INTERVAL;
+		}
 		dev->phy.ops->pwork_1sec(dev);
 	} else
 		return -1;
