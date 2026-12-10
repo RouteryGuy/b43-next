@@ -184,11 +184,12 @@ struct b43_dmadesc_generic {
 					 IEEE80211_MAX_MPDU_LEN_VHT_7991)
 /*
  * The AC PHY announces VHT, whose MPDUs may be as long as 3895 bytes; the
- * buffer holds one after the PLCP header and its two bytes of padding.
+ * buffer holds one after the PLCP header and its two bytes of padding,
+ * rounded up to whole 128-byte DMA bursts (3943 -> 3968 bytes).
  */
-#define B43_DMA0_RX_AC_BUFSIZE		(B43_DMA0_RX_AC_FO + \
-					 sizeof(struct b43_plcp_hdr6) + 2 + \
-					 IEEE80211_MAX_MPDU_LEN_VHT_3895)
+#define B43_DMA0_RX_AC_BUFSIZE		ALIGN(B43_DMA0_RX_AC_FO + \
+					      sizeof(struct b43_plcp_hdr6) + 2 + \
+					      IEEE80211_MAX_MPDU_LEN_VHT_3895, 128)
 
 /* MPDUs per A-MPDU on the BCM4331 after TX FIFO underflows: at least
  * B43_AMPDU_TX_MIN_MPDUS, one more after each B43_AMPDU_TX_RECOVER clean

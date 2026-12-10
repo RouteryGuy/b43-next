@@ -2486,16 +2486,22 @@ void b43_dma_handle_txstatus(struct b43_wldev *dev,
 	}
 }
 
+/* The buffers a frame of @len bytes takes, its RX header included */
+static int dma_rx_frame_slots(struct b43_dmaring *ring, u16 len)
+{
+	return DIV_ROUND_UP(ring->frameoffset + len, ring->rx_buffersize);
+}
+
 /*
- * The buffers a frame of @len bytes takes from @slot on, and whether the
- * device has handed all of them back: they must lie before @current_slot,
- * which the device has not filled yet. The header and its length are in the
- * first buffer, which the device can return while it still fills the others.
+ * Whether the device has handed back all the buffers of the frame of @len
+ * bytes that starts at @slot: they must lie before @current_slot, which the
+ * device has not filled yet. The header and its length are in the first
+ * buffer, which the device can return while it still fills the others.
  */
 static bool dma_rx_frame_complete(struct b43_dmaring *ring, int slot,
 				  int current_slot, u16 len)
 {
-	int need = DIV_ROUND_UP(ring->frameoffset + len, ring->rx_buffersize);
+	int need = dma_rx_frame_slots(ring, len);
 	int done = (current_slot - slot + ring->nr_slots) % ring->nr_slots;
 
 	return need <= done;
@@ -2513,16 +2519,19 @@ static void dma_rx_deliver(struct b43_dmaring *ring, struct sk_buff *skb)
 /*
  * A frame longer than one uncached slot: copied out of the slots it takes
  * into a new skb, each slot poisoned again for the device. *slot is left at
- * the last one.
+ * the last one. A frame that is not to be delivered (@keep false) only has
+ * its slots recycled.
  */
-static void dma_rx_uncached_multi(struct b43_dmaring *ring, int *slot, u16 len)
+static void dma_rx_uncached_multi(struct b43_dmaring *ring, int *slot, u16 len,
+				  bool keep)
 {
 	size_t left = ring->frameoffset + len;
-	struct sk_buff *skb;
+	struct sk_buff *skb = NULL;
 	size_t n;
 	u8 *buf;
 
-	skb = dev_alloc_skb(left);
+	if (keep)
+		skb = dev_alloc_skb(left);
 	for (;;) {
 		buf = b43_rx_slot_buf(ring, *slot);
 		n = min_t(size_t, left, ring->rx_buffersize);
@@ -2579,14 +2588,28 @@ static bool dma_rx_uncached(struct b43_dmaring *ring, int *slot,
 	}
 	if (unlikely(len + ring->frameoffset > ring->rx_buffersize)) {
 		/* Up to 2 bytes of padding precede the PLCP header. */
-		if (unlikely(len > 2 + B43_DMA_RX_MAX_FRAME_LEN)) {
+		bool keep = len <= 2 + B43_DMA_RX_MAX_FRAME_LEN;
+
+		/*
+		 * A frame too long to deliver still took all the slots its
+		 * length says: the ones after the first hold only frame data
+		 * and are recycled with it. A length the ring cannot hold
+		 * recycles the first slot alone.
+		 */
+		if (unlikely(!keep) &&
+		    dma_rx_frame_slots(ring, len) >= ring->nr_slots) {
 			b43dbg(ring->dev->wl,
-			       "DMA RX: Dropping %u-byte frame\n", len);
+			       "DMA RX: Dropping %u-byte frame longer than the ring\n",
+			       len);
 			goto recycle;
 		}
 		if (!dma_rx_frame_complete(ring, *slot, current_slot, len))
 			return false;
-		dma_rx_uncached_multi(ring, slot, len);
+		if (unlikely(!keep))
+			b43dbg(ring->dev->wl,
+			       "DMA RX: Dropping %u-byte giant (%d buffers)\n",
+			       len, dma_rx_frame_slots(ring, len));
+		dma_rx_uncached_multi(ring, slot, len, keep);
 		return true;
 	}
 
@@ -2605,18 +2628,23 @@ recycle:
 	return true;
 }
 
-/* A frame longer than one buffer continues in the following ones, which
+/*
+ * A frame longer than one buffer continues in the following ones, which
  * hold only frame data. Copy it into a new skb and recycle the buffers,
- * leaving *slot at the last one. */
-static void dma_rx_multi(struct b43_dmaring *ring, int *slot, u16 len)
+ * leaving *slot at the last one. A frame that is not to be delivered
+ * (@keep false) only has its buffers recycled.
+ */
+static void dma_rx_multi(struct b43_dmaring *ring, int *slot, u16 len,
+			 bool keep)
 {
 	const struct b43_dma_ops *ops = ring->ops;
 	struct b43_dmadesc_meta *meta;
-	struct sk_buff *skb;
+	struct sk_buff *skb = NULL;
 	size_t left = ring->frameoffset + len;
 	size_t n;
 
-	skb = __dev_alloc_skb(left, GFP_ATOMIC);
+	if (keep)
+		skb = __dev_alloc_skb(left, GFP_ATOMIC);
 	for (;;) {
 		ops->idx2desc(ring, *slot, &meta);
 		n = min_t(size_t, left, ring->rx_buffersize);
@@ -2703,16 +2731,28 @@ static bool dma_rx(struct b43_dmaring *ring, int *slot, int current_slot)
 	}
 	if (unlikely(len + ring->frameoffset > ring->rx_buffersize)) {
 		/* Up to 2 bytes of padding precede the PLCP header. */
-		if (likely(len <= 2 + B43_DMA_RX_MAX_FRAME_LEN)) {
-			if (!dma_rx_frame_complete(ring, *slot, current_slot,
-						   len))
-				return false;
-			dma_rx_multi(ring, slot, len);
-			return true;
+		bool keep = len <= 2 + B43_DMA_RX_MAX_FRAME_LEN;
+
+		/*
+		 * As in dma_rx_uncached(): a frame too long to deliver still
+		 * took all the buffers its length says.
+		 */
+		if (unlikely(!keep) &&
+		    dma_rx_frame_slots(ring, len) >= ring->nr_slots) {
+			b43dbg(ring->dev->wl,
+			       "DMA RX: Dropping %u-byte frame longer than the ring\n",
+			       len);
+			dmaaddr = meta->dmaaddr;
+			goto drop_recycle_buffer;
 		}
-		b43dbg(ring->dev->wl, "DMA RX: Dropping %u-byte frame\n", len);
-		dmaaddr = meta->dmaaddr;
-		goto drop_recycle_buffer;
+		if (!dma_rx_frame_complete(ring, *slot, current_slot, len))
+			return false;
+		if (unlikely(!keep))
+			b43dbg(ring->dev->wl,
+			       "DMA RX: Dropping %u-byte giant (%d buffers)\n",
+			       len, dma_rx_frame_slots(ring, len));
+		dma_rx_multi(ring, slot, len, keep);
+		return true;
 	}
 
 	dmaaddr = meta->dmaaddr;
