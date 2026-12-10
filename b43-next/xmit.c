@@ -1801,9 +1801,16 @@ invalid:
 	return dev->rx_ht_plcp;
 }
 
-/* The rate of an HT frame from its HT-SIG @p. Returns the MCS. */
+/*
+ * The rate of an HT frame from its HT-SIG @p. Returns the MCS, or -1 for
+ * MCS 77-127, which are reserved: only a damaged HT-SIG gives them, and
+ * mac80211 warns on them and drops the frame.
+ */
 static int b43_rx_rate_ht(const u8 *p, struct ieee80211_rx_status *status)
 {
+	if ((p[0] & 0x7f) > 76)
+		return -1;
+
 	status->encoding = RX_ENC_HT;
 	if (p[0] & 0x80)
 		status->bw = RATE_INFO_BW_40;
