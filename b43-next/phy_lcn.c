@@ -591,6 +591,9 @@ static u16 b43_phy_lcn_set_tx_pwr_ctrl(struct b43_wldev *dev, u16 mode)
 		b43_phy_lcn_set_tx_pwr_soft_ctrl(dev, 0);
 	/* wl's read-back after every mode write: which bits it means is not known */
 	b43_phy_set(dev, 0x525, 0);
+	/* After an init's PAPD, at the turn-on after the init (#22750) */
+	if (mode == B43_LCN_TX_PWR_CTRL_HW && lcn->papd_entry0)
+		b43_phy_lcn_tx_gain_entry0_rewrite(dev);
 	return old_mode;
 }
 
@@ -2224,6 +2227,7 @@ static void b43_phy_lcn_papd_cal(struct b43_wldev *dev, u8 index)
 	b43_phy_set(dev, 0x44a, 0x44);
 	b43_phy_write(dev, 0x44a, 0x80);
 	b43_phy_lcn_deaf_mode(dev, false);
+	dev->phy.lcn->papd_entry0 = true;
 }
 
 /**************************************************

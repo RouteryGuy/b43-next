@@ -52,6 +52,9 @@ struct b43_phy_lcn {
 		u32 gain_idx_14[2];
 	} agc;
 
+	/* A PAPD ran, index 0 of the TX gain table not written back since */
+	bool papd_entry0;
+
 	/* The init's calibration, which a channel switch loads again */
 	bool cal_done;
 	/* When the last calibration ran, in jiffies */

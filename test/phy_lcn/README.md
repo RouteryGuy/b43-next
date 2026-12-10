@@ -41,11 +41,11 @@ parameters. The second row compares the PHY's and radio's operations only:
 the core's MMIO, shared memory and wrapper accesses are outside a harness
 that compiles no core, and its calls into the core are counted on stderr.
 
-On 2026-12-04, `--min-block 8 --gap-tol 2`:
+On 2026-12-10, `--min-block 8 --gap-tol 2`:
 
 | capture | raw | PHY+radio |
 |---|---|---|
-| attach | 15978/19871 = 80.41% | 15763/15999 = 98.52% |
+| attach | 16000/19868 = 80.53% | 15785/15996 = 98.68% |
 
 The raw score counts wl's core operations, which this harness cannot emit:
 since the core reads the shared memory's address back as wl does, the 785
@@ -60,8 +60,7 @@ power warm-up and the PAPD calibration, and the TX power recalculation of
 mac80211's first config. What b43 does not make yet, in wl's order:
 
 - a few operations of unknown purpose, which no source explains: reads of
-  0x4a5, 0x40d and 0x4a2 in the TSSI setup, and table 7's index 0 read and
-  written back after the recalculation's turn-on
+  0x4a5, 0x40d and 0x4a2 in the TSSI setup
   (`../../docs/lcn-retrace-todo.md`);
 - wl polls the I/Q-LO calibration's status (0x451) more often than b43,
   which offsets the reads around each command.
@@ -106,14 +105,14 @@ score.
 QEMU=.../qemu-system-x86_64 GATE_TMP=/tmp/vb ./vboard.sh --min-block 8 --gap-tol 2
 ```
 
-On 2026-12-04, PHY and radio:
+On 2026-12-10, PHY and radio:
 
 | variant | what | PHY+radio |
 |---|---|---|
-| cq57, nobt, jp | BFH_FEM_BT or not, internal PA; ccode JP | 15763/15999 = 98.52% |
+| cq57, nobt, jp | BFH_FEM_BT or not, internal PA; ccode JP | 15785/15996 = 98.68% |
 | epa, epa-mp60, epa-mp72, epa-cck3 | BFL_FEM; maxpwr 60, 72; cck2gpo 0x3333 | 13654/13839 = 98.66% |
 | btepa, btepa-p250 | BFL_FEM and BFH_FEM_BT, board rev 0x1107, 0x1250 | 13656/13841 = 98.66% |
-| temp | tempsense_option 0 | 11436/11710 = 97.66% |
+| temp | tempsense_option 0 | 11439/11708 = 97.70% |
 
 | scan | channels 3-12, 14, 1 | 13 | 2 |
 |---|---|---|---|

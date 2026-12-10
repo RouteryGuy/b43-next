@@ -209,13 +209,13 @@ wl makes them and no source explains them. b43 makes those whose masks pmap
 gives: 0x4d0 &= ~0x10 and 0x478 &= ~0x3 at the init's start (#1679), 0x55d
 |= 0x2 and |= 0x1 before the 2064's init (#6049) and |= 0x1 after the RX
 antenna's 0x410 (#21020), 0x4a5's low byte set again after 0x4a8 in the
-TSSI setup (#7083), 0x448 |= 0x8000 after every tune (#8251). Left:
+TSSI setup (#7083), 0x448 |= 0x8000 after every tune (#8251), and table
+7's index 0, gain (0xc0), I/Q (0x140) and RF power (0x240), written back as
+read once after every PAPD (all 7 of the capture): at its end outside an
+init (#187503), at the turn-on after the init's (#22750), also when the PAPD
+times out, never without one (BFL_FEM), and after the 120 s calibration's
+reload; index 0 whatever 0x4a4's (pmap). Left:
 
-- Table 7's index 0, gain (0xc0), I/Q (0x140) and RF power (0x240), read
-  and written back as read (pmap) after the TX power recalculation's
-  turn-on (#22750) and after the three PAPDs outside an init, never after a
-  channel switch's: what makes wl do it is not known, so b43 does not. wl
-  makes them after its 120 s calibration too, where b43 does.
 - The pulse of 0x44a after the noise measurement's restore, at its first
   arming (#8358) and after the PAPDs outside an init: an RMW |= 0x44
   (pmap), then 0x80.

@@ -587,21 +587,33 @@ static void b43_phy_lcn_load_rfpower(struct b43_wldev *dev)
  * back as read, as wl after it (and after the TX power recalculation's
  * turn-on, #22750), its use not known
  */
-void b43_phy_lcn_tables_reload_tx_gain(struct b43_wldev *dev)
+/*
+ * wl's write back of index 0's gain, I/Q and RF power as read, purpose
+ * unknown: after the TX gain table's reload, and once after every PAPD
+ * (b43_phy_lcn_set_tx_pwr_ctrl()). Index 0 whatever the control's.
+ */
+void b43_phy_lcn_tx_gain_entry0_rewrite(struct b43_wldev *dev)
 {
 	static const u16 entry0[] = { 0xc0, 0x140, 0x240 };
-	bool fem = dev->dev->bus_sprom->boardflags_lo & B43_BFL_FEM;
 	int i;
 
-	b43_phy_lcn_load_tx_gain_tab(dev, fem ?
-		b43_lcntab_tx_gain_tbl_2ghz_ext_pa_rev0 :
-		b43_lcntab_tx_gain_tbl_2ghz_rev0);
-	b43_phy_lcn_load_rfpower(dev);
 	for (i = 0; i < ARRAY_SIZE(entry0); i++) {
 		u32 offset = B43_LCNTAB32(0x7, entry0[i]);
 
 		b43_lcntab_write(dev, offset, b43_lcntab_read(dev, offset));
 	}
+	dev->phy.lcn->papd_entry0 = false;
+}
+
+void b43_phy_lcn_tables_reload_tx_gain(struct b43_wldev *dev)
+{
+	bool fem = dev->dev->bus_sprom->boardflags_lo & B43_BFL_FEM;
+
+	b43_phy_lcn_load_tx_gain_tab(dev, fem ?
+		b43_lcntab_tx_gain_tbl_2ghz_ext_pa_rev0 :
+		b43_lcntab_tx_gain_tbl_2ghz_rev0);
+	b43_phy_lcn_load_rfpower(dev);
+	b43_phy_lcn_tx_gain_entry0_rewrite(dev);
 }
 
 /* wlc_lcnphy_clear_papd_comptable */
