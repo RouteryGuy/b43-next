@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0
 #
 #   make [KVER=...] [KSRC=...] [BUILD=...] [B43_NEXT_PHYS=...]
-#        [B43_NEXT_DEBUG=y] [B43_NEXT_DFS=y]
+#        [B43_NEXT_DEBUG=y] [B43_NEXT_DFS=y] [B43_NEXT_CSA=y]
 #   make install          modules, then the modprobe and udev configuration
 #   make uninstall
 #

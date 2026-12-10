@@ -8474,6 +8474,9 @@ static struct b43_wl *b43_wireless_init(struct b43_bus_dev *dev)
 		BIT(NL80211_IFTYPE_ADHOC);
 
 	hw->wiphy->flags |= WIPHY_FLAG_IBSS_RSN;
+	/* channel switch announcements: the beacon countdown, beacon.c */
+	if (IS_ENABLED(CONFIG_B43_NEXT_CSA))
+		hw->wiphy->flags |= WIPHY_FLAG_HAS_CHANNEL_SWITCH;
 	if (IS_ENABLED(CONFIG_B43_NEXT_DFS))
 		hw->wiphy->reg_notifier = b43_reg_notifier;
 
