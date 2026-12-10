@@ -8,7 +8,8 @@ symbol with them, the way Broadcom's `wl` carries its own backplane code.
 It starts from Linux 6.18's b43, bcma and ssb, and carries the AC-PHY port
 for the BCM4352 and BCM4360 (radio 2069) developed in b43-ac-wip: see
 [`docs/ac-phy.md`](docs/ac-phy.md). It adds the LCN40-PHY of the BCM43142
-(radio 2065), which upstream does not have: see below.
+(radio 2065), which upstream does not have, and retraces the LCN-PHY of the
+BCM4313 against wl: see below.
 
 ## Building
 
@@ -45,8 +46,9 @@ announcements (hostapd's `chan_switch`).
 ssb instead of its own copies (bcma-next, ssb-next), for the buses the
 kernel has: the cores then come from the kernel's bus, the SoC's own
 included. The default families of a bus the kernel lacks are left out; a
-family given in `B43_NEXT_PHYS` on such a bus stops the build. What the kernel's Kconfig decided for b43, ssb and bcma is
-decided in [`Kbuild`](Kbuild).
+family given in `B43_NEXT_PHYS` on such a bus stops the build. What the
+kernel's Kconfig decided for b43, ssb and bcma is decided in
+[`Kbuild`](Kbuild).
 
 Of the 6.18 stable kernels, 6.18.33 to 6.18.38 are not supported: their
 typed allocators take a mandatory GFP and lack `kzalloc_flex()`.
@@ -55,6 +57,7 @@ typed allocators take a mandatory GFP and lack `kzalloc_flex()`.
 
 ```sh
 make install               # the module, then the modprobe and udev files
+make uninstall             # the same files removed
 dkms add .                 # or through DKMS: dkms.conf builds the module
 ```
 
@@ -91,6 +94,7 @@ bcma-next/           the bcma files a PCI or BCM6362 host needs, renamed
 ssb-next/            the ssb files a PCI or SDIO host needs, renamed
 nvram/               the SPROM from the board's NVRAM, for both buses
 include/             the two buses' headers
+kbus/                the bcma-next and ssb-next names on the kernel's buses
 compat/compat.h      included before every source: kernel version differences
 Kbuild, Makefile     the build; dkms.conf, modprobe.d/, udev/ the installation
 scripts/             rename-upstream.sh, for upstream sources and patches
@@ -101,6 +105,19 @@ docs/                technical notes; ac-phy.md for the AC-PHY port
 Upstream fixes come through `scripts/rename-upstream.sh`, which translates a
 patch against `drivers/bcma`, `drivers/ssb`, `drivers/net/wireless/broadcom/b43`
 and their headers into this tree's names and paths.
+
+## The LCN-PHY
+
+The BCM4313's (core rev 24, LCN-PHY rev 1, radio 2064), from wl's bus
+traffic on the Compaq CQ57 and from b43-tools' virtual CQ57. Its init
+follows wl's on that board in 98.7% of the PHY and radio operations, its
+channel switch on channels 2 to 13 to within one operation; the virtual
+board's variants, with a FEM among them, score within a point of it: see
+[`test/phy_lcn/README.md`](test/phy_lcn/README.md). What is left is in
+[`docs/lcn-retrace-todo.md`](docs/lcn-retrace-todo.md).
+
+- HT20 with A-MPDUs both ways and RX A-MSDUs, as brcmsmac on the same TX
+  header and status.
 
 ## The LCN40-PHY
 
@@ -114,10 +131,10 @@ part of [`test/integration/README.md`](test/integration/README.md).
 | | 20 MHz | 40 MHz |
 |---|---|---|
 | RX | works | to be tested |
-| TX | to be tested | to be tested |
+| TX | works | to be tested |
 
-- TX A-MPDUs are not built yet: b43 refuses the TX block ack sessions. RX
-  ones are accepted, mac80211 reorders.
+- HT with A-MPDUs and A-MSDUs both ways: as an AP with a phone at 20 MHz,
+  about 45 Mbit/s of TCP either way.
 - The board's values: a SPROM of rev 9 or 10; the TX power limits are
   Linux's regulatory, not wl's locale; a warning on the SROM values b43
   does not follow (`test/phy_lcn40/README.md`).
@@ -129,18 +146,18 @@ part of [`test/integration/README.md`](test/integration/README.md).
   decoders the tests use.
 - **b43-next-traces**: the captures and dumps, by family, chip and board.
 - **b43-tools**, branch `vchip`: the virtual chip the integration suite can
-  run the 802.11 core on, and the simulation the LCN40-PHY's work leans on:
-  QEMU's `bcm-board` (`qemu/`), which runs `wl` on a capture's replay, and
-  pmap (`pmap/`), the perturbation maps of wl's writes.
+  run the 802.11 core on, and the simulation the LCN and LCN40 PHYs' work
+  leans on: QEMU's `bcm-board` (`qemu/`), which runs `wl` on a capture's
+  replay, and pmap (`pmap/`), the perturbation maps of wl's writes.
 
 ## Not yet
 
 - The 802.11 cores built into a SoC (BCM5352/5354, BCM4716/4718,
-  BCM5357/5358): their bus is the kernel's, built in. They need a host in the
-  two buses that binds to the kernel's core device and leaves ChipCommon,
-  PMU and GPIO to the kernel, as OpenWrt's `wl_glue` does for `wl`.
-- The LCN-PHY's init as wl's (`test/phy_lcn/README.md`).
-- The LCN40-PHY's TX A-MPDUs.
+  BCM5357/5358) on b43-next's own buses: their bus is the kernel's, built
+  in, so they run only with `B43_NEXT_KERNEL_BUS=y` (the BCM4716/4718 on the
+  RT-N16). The two buses need a host that binds to the kernel's core device
+  and leaves ChipCommon, PMU and GPIO to the kernel, as OpenWrt's `wl_glue`
+  does for `wl`.
 - The cores of `b43legacy` (revisions 2 and 4), and the ssb PCMCIA host.
 
 ## License

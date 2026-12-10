@@ -4,7 +4,8 @@ What each PHY family does in this tree, and how the two that b43 does not
 have, the AC-PHY and the LCN40-PHY, are put together. What is open is in
 [`retrace-todo.md`](retrace-todo.md) for the AC-PHY,
 [`n-retrace-todo.md`](n-retrace-todo.md) and
-[`ht-retrace-todo.md`](ht-retrace-todo.md) for the N-PHY and the HT-PHY; the
+[`ht-retrace-todo.md`](ht-retrace-todo.md) for the N-PHY and the HT-PHY,
+[`lcn-retrace-todo.md`](lcn-retrace-todo.md) for the LCN-PHY; the
 AC-PHY's measurements are in [`ac-phy.md`](ac-phy.md), the others' in the
 READMEs of their suites under `test/`.
 
@@ -20,7 +21,7 @@ is refused at the probe as an unsupported PHY.
 | LP | SSB | rev 2 or lower, radio 2062 or 2063 | b43's |
 | N | SSB, BCMA | below rev 19, radio 2055, 2056, or 2057 rev 8, 9, 14 | b43's, retraced against wl on the BCM43217 |
 | HT | BCMA | rev 1 or lower, radio 2059 | b43's, retraced against wl on the BCM4331 |
-| LCN | BCMA | rev 1 or lower, radio 2064 | its init is far from wl's ([`test/phy_lcn`](../test/phy_lcn/README.md)) |
+| LCN | BCMA | rev 1 or lower, radio 2064 | b43's, retraced against wl on the BCM4313 ([`test/phy_lcn`](../test/phy_lcn/README.md)) |
 | LCN40 | BCMA | rev 3, radio 2065 rev 0: the BCM43142 | partial, see [below](#the-lcn40-phy) |
 | AC | BCMA | rev 1 or lower, radio 2069 | BCM4352 and BCM4360 only, see [below](#the-ac-phy) |
 
