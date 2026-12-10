@@ -1653,8 +1653,8 @@ static void b43_phy_lcn_set_rx_gain(struct b43_wldev *dev, bool trsw,
 	b43_phy_mask(dev, 0x4b1, ~0x200);
 	b43_phy_mask(dev, 0x4b1, ~0x400);
 	b43_phy_maskset(dev, 0x44d, ~0x1, !trsw);
-	/* wl's, after brcmsmac's: 0x4b1 read back, lna1 again, 0x4ae's top */
-	b43_phy_set(dev, 0x4b1, 0);
+	/* wl's, after brcmsmac's: lna1 again, 0x4ae's top (pmap) */
+	b43_phy_maskset(dev, 0x4b1, ~0x1800, (lna1 & 0x3) << 11);
 	b43_phy_maskset(dev, 0x4e6, ~0x18, (lna1 & 0x3) << 3);
 	b43_phy_mask(dev, 0x4ae, (u16)~0xf000);
 }
@@ -2110,6 +2110,8 @@ static void b43_phy_lcn_papd_cal(struct b43_wldev *dev, u8 index)
 	b43_phy_lcn_set_tx_pwr_npt(dev, dev->phy.lcn->tssi_npt);
 	b43_phy_lcn_set_tx_pwr_ctrl(dev, B43_LCN_TX_PWR_CTRL_OFF);
 	save_bbmult = b43_phy_lcn_get_bbmult(dev);
+	/* wl's, no write depends on it (pmap) */
+	b43_phy_read(dev, 0x4d7);
 	save_4d7 = b43_phy_read(dev, 0x4d7);
 	b43_phy_set(dev, 0x4d7, 0x8);
 	b43_phy_mask(dev, 0x4d7, (u16)~0x7000);
@@ -2203,7 +2205,7 @@ static void b43_phy_lcn_papd_cal(struct b43_wldev *dev, u8 index)
 	b43_phy_write(dev, 0x6da, save_6da);
 	b43_phy_lcn_afe_clk_init(dev);
 	b43_phy_maskset(dev, 0x4d7, ~0x8, save_4d7 & 0x8);
-	b43_phy_maskset(dev, 0x4d7, ~0x2000, save_4d7 & 0x2000);
+	b43_phy_maskset(dev, 0x4d7, ~0x7000, save_4d7 & 0x7000);
 	b43_phy_lcn_clear_trsw_override(dev);
 	for (i = 0; i < ARRAY_SIZE(b43_phy_lcn_papd_radio_regs); i++)
 		b43_radio_write(dev, b43_phy_lcn_papd_radio_regs[i], save_rf[i]);
