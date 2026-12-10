@@ -11,6 +11,21 @@ for the BCM4352 and BCM4360 (radio 2069) developed in b43-ac-wip: see
 (radio 2065), which upstream does not have, and retraces the LCN-PHY of the
 BCM4313 against wl: see below.
 
+## PHY families
+
+| PHY | tested | state |
+|---|---|---|
+| G | TBT | legacy rates, as upstream |
+| LP | TBT | legacy rates, as upstream |
+| N | yes | HT, A-MPDUs and A-MSDUs both ways on the BCM43227, BCM43217 and BCM4716/4718; legacy rates on the others, as upstream |
+| HT | yes | HT at 20 and 40 MHz on both bands, A-MPDUs both ways, RX A-MSDUs |
+| LCN | yes | HT20, A-MPDUs both ways, RX A-MSDUs |
+| LCN40 | yes | 2.4 GHz, HT at 20 and 40 MHz (40 MHz TBT), A-MPDUs and A-MSDUs both ways |
+| AC | yes | VHT up to 80 MHz on both bands, A-MPDUs and A-MSDUs both ways; radar channels with `B43_NEXT_DFS=y` |
+
+TBT: to be tested on hardware. The PHY and radio revisions each family
+takes are in [`docs/driver-status.md`](docs/driver-status.md).
+
 ## Building
 
 ```sh
