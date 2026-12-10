@@ -45,7 +45,9 @@ traffic on the HP 2230. The scores are in
 - TX power: wl's target, 36 qdBm, within what the PA's curve reaches, and
   the LCN-PHY's per-rate offsets from the SROM's rev 9 rates, under Linux's
   regulatory limits rather than wl's locale.
-- TX A-MPDUs built by b43, as on the LCN-PHY, in the BE FIFO the two share.
+- TX A-MPDUs built by b43, as on the LCN-PHY, in the BE FIFO the two share,
+  and TX A-MSDUs built by mac80211 on its fast transmit path, as on the
+  BCM43227.
 - RX A-MSDUs joined from the microcode's pieces as the LCN-PHY's, up to the
   3839 bytes it announces.
 - No Bluetooth coexistence.

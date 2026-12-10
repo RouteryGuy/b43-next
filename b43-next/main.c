@@ -8089,7 +8089,8 @@ static int b43_setup_bands(struct b43_wldev *dev,
 		ieee80211_hw_set(hw, AMPDU_AGGREGATION);
 		hw->max_tx_aggregation_subframes = B43_AMPDU_TX_WINDOW;
 	}
-	if (b43_nphy_ht_enabled(dev)) {
+	if (b43_nphy_ht_enabled(dev) ||
+	    (dev->phy.type == B43_PHYTYPE_LCN40 && b43_ht_enabled(dev))) {
 		/* mac80211 builds A-MSDUs from what waits (b43_tx_pull()),
 		 * on its fast transmit path only, and linearizes them: an
 		 * A-MPDU member takes two DMA slots (b43_dma_tx_ampdu()).
