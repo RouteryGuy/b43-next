@@ -504,6 +504,19 @@ struct b43_phy_ac {
 	u16 cal_gate_saved;
 	u16 cal_040f_saved;
 	/*
+	 * The RF control overrides 0x0720-0x073e of each chain as
+	 * cal_rfctrl_core() finds them (B2h, B2i), by offset from 0x0720,
+	 * written back by the txcal_restore() after it (pmap #90).
+	 */
+	u16 rfctrl_saved[B43_PHY_AC_MAX_CORES][0x1f];
+	/* RF_SEQ_MODE as rxgain_set() finds it, for rxgain_restore() (pmap #90) */
+	u16 rfseq_mode_saved;
+	/*
+	 * The table gate as channel_switch_prep() finds it: set_reg_on_reset()
+	 * puts its bit 0 back (pmap #90).
+	 */
+	u16 gate_prep_saved;
+	/*
 	 * The TX IQ/LO results kept, each chain's IQ pair and LO word.
 	 * The tail of txiqlo_run() duplicates them per antenna.
 	 */

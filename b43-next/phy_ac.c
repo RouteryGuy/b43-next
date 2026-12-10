@@ -1932,18 +1932,6 @@ static unsigned int b43_phy_ac_idle_tssi_passes(struct b43_wldev *dev)
 }
 
 /*
- * RF_SEQ_MODE (0x0401) with every sequencer field on: the two high nibbles
- * are 7 on every board, the two low ones carry the coremask -- 0x7733 on
- * the d6220, 0x7777 on the agcombo and the tg789vac.
- */
-static u16 b43_phy_ac_rfseq_mode_all(struct b43_wldev *dev)
-{
-	u16 m = (u16)dev->phy.ac->coremask;
-
-	return (u16)(0x7700 | (m << 4) | m);
-}
-
-/*
  * Read back each wired chain's bbmult cell, 0x63 + 4 * core, and discard it.
  * The vendor's read is self-contained -- lock, read, unlock -- and
  * actab_read_bulk() does not unlock, so the unlock is here.
@@ -2048,6 +2036,7 @@ static void b43_phy_ac_idle_tssi_meas(struct b43_wldev *dev)
 	unsigned int core, c;
 	u16 r013 = 0, r012 = 0, r464 = 0;
 	u16 idle_tssi = 0;
+	u16 seq_mode;
 
 	b43_cal_begin(dev, B43_CAL_IDLE_TSSI);
 
@@ -2068,7 +2057,8 @@ static void b43_phy_ac_idle_tssi_meas(struct b43_wldev *dev)
 		}
 	}
 	b43_phy_ac_radio_percore_setup_1(dev);
-	b43_phy_read_log(dev, B43_PHY_AC_RF_SEQ_MODE);
+	/* a save: put back whole after the per-core loop (pmap #90) */
+	seq_mode = b43_phy_read_log(dev, B43_PHY_AC_RF_SEQ_MODE);
 	/* [capture-ref: router-data/d6220/cold-sweep.zip!cold01-ch36-bw20.txt;
 	 *   11522-12192, 15057-15727, 15833-16503]
 	 * [capture-ref: router-data/d6220/hot-sweep.zip!segmenti/01-up-ch36-bw20.txt;
@@ -2283,8 +2273,11 @@ static void b43_phy_ac_idle_tssi_meas(struct b43_wldev *dev)
 		b43_cal_report(dev, AC_CAL_IDLE_TSSI_IDX, core, base_index, r464);
 	}
 
-	/* After the per-core loop: RF_SEQ_MODE back to every core, RX armed. */
-	b43_phy_write(dev, B43_PHY_AC_RF_SEQ_MODE, b43_phy_ac_rfseq_mode_all(dev));
+	/*
+	 * After the per-core loop: RF_SEQ_MODE as it was found (every core on,
+	 * 0x7733 on the d6220, 0x7777 on a 3x3), RX armed.
+	 */
+	b43_phy_write(dev, B43_PHY_AC_RF_SEQ_MODE, seq_mode);
 	b43_phy_ac_rx_gate_with_adc_hold(dev, false);
 }
 
@@ -2938,10 +2931,11 @@ static void b43_phy_ac_channel_switch_prep(struct b43_wldev *dev)
 {
 	B43_AC_FN();
 	/*
-	 * A: gate override and bandctl, after a peek of 0x019e whose value is
-	 * discarded.
+	 * A: gate override and bandctl, after a save of 0x019e: the first MOD
+	 * of set_reg_on_reset() puts its bit 0 back (pmap #90).
 	 */
-	(void)b43_phy_read_log(dev, B43_PHY_AC_REG_TBL_WRITE_GATE);
+	dev->phy.ac->gate_prep_saved =
+		b43_phy_read_log(dev, B43_PHY_AC_REG_TBL_WRITE_GATE);
 	b43_phy_maskset(dev, B43_PHY_AC_REG_TBL_WRITE_GATE,
 			(u16)~B43_PHY_AC_RF_SEQ_OVERRIDE_GATE,
 			B43_PHY_AC_RF_SEQ_OVERRIDE_GATE);
@@ -3950,9 +3944,14 @@ static void b43_phy_ac_set_reg_on_reset(struct b43_wldev *dev)
 	B43_AC_FN();
 	u8 c, num_cores = dev->phy.ac->num_cores;
 
-	/* Clear the RF-seq override gate before the reset block. */
+	/*
+	 * The RF-seq override gate back to what channel_switch_prep() found
+	 * (clear in the captures) before the reset block: pmap #90.
+	 */
 	b43_phy_maskset(dev, B43_PHY_AC_REG_TBL_WRITE_GATE,
-			(u16)~B43_PHY_AC_RF_SEQ_OVERRIDE_GATE, 0);
+			(u16)~B43_PHY_AC_RF_SEQ_OVERRIDE_GATE,
+			dev->phy.ac->gate_prep_saved &
+			B43_PHY_AC_RF_SEQ_OVERRIDE_GATE);
 	b43_phy_set(dev, B43_PHY_AC_REG_TBL_WRITE_GATE, 0x01c0);
 	b43_phy_maskset(dev, B43_PHY_AC_REG_TBL_WRITE_GATE,
 			(u16)~0x0200, 0x0200);
@@ -7211,7 +7210,7 @@ static const struct b43_ac_b2j_op b43_phy_ac_b2j_ops[] = {
  * B2g preamble (peek the gate, tone generator off) is emitted once by the
  * caller.
  *   B2h,  8 ops: 0x073e: write 0, clear bits 4-7, set bits 10 and 12
- *   B2i, 15 ops: peek the gain registers 0x0720-0x073c
+ *   B2i, 15 ops: save the gain registers 0x0720-0x073c
  *   B2j, 56 ops: write-back from b43_phy_ac_b2j_ops
  * [capture-ref: router-data/d6220/cold-sweep.zip!cold01-ch36-bw20.txt;
  *   16631-16725, 16726-16820]
@@ -7222,11 +7221,21 @@ static void b43_phy_ac_cal_rfctrl_core(struct b43_wldev *dev,
 					       u16 core_off, u16 site_0736)
 {
 	B43_AC_FN();
+	/*
+	 * B2i's order. The B2h and B2i reads are saves: txcal_restore() writes
+	 * them back whole (pmap #90).
+	 */
+	static const u16 b2i_regs[15] = {
+		B43_PHY_AC_AFE_C1, B43_PHY_AC_AFE_C1_OVER, 0x073a, 0x0721,
+		0x0729, 0x0720, 0x0728, 0x0724, 0x0736, 0x0723, 0x0735, 0x0737,
+		0x0738, 0x0727, 0x073c,
+	};
 	const struct b43_phy_ac_rxgain_bw *g = b43_phy_ac_rxgain_bw(dev);
+	u16 *saved = dev->phy.ac->rfctrl_saved[core_off / 0x200];
 	unsigned int i;
 
 	/* B2h: 0x073e config: clear bits 4-7, set bits 10/12 */
-	b43_phy_read_log(dev, 0x073e + core_off);
+	saved[0x073e - 0x0720] = b43_phy_read_log(dev, 0x073e + core_off);
 	b43_phy_write(dev,   0x073e + core_off, 0);
 	b43_phy_maskset(dev, 0x073e + core_off, (u16)~0x0010, 0);
 	b43_phy_maskset(dev, 0x073e + core_off, (u16)~0x0020, 0);
@@ -7235,22 +7244,10 @@ static void b43_phy_ac_cal_rfctrl_core(struct b43_wldev *dev,
 	b43_phy_maskset(dev, 0x073e + core_off, (u16)~0x1000, 0x1000);
 	b43_phy_maskset(dev, 0x073e + core_off, (u16)~0x0400, 0x0400);
 
-	/* B2i: peek the gain registers */
-	b43_phy_read_log(dev, B43_PHY_AC_AFE_C1 + core_off);
-	b43_phy_read_log(dev, B43_PHY_AC_AFE_C1_OVER + core_off);
-	b43_phy_read_log(dev, 0x073a + core_off);
-	b43_phy_read_log(dev, 0x0721 + core_off);
-	b43_phy_read_log(dev, 0x0729 + core_off);
-	b43_phy_read_log(dev, 0x0720 + core_off);
-	b43_phy_read_log(dev, 0x0728 + core_off);
-	b43_phy_read_log(dev, 0x0724 + core_off);
-	b43_phy_read_log(dev, 0x0736 + core_off);
-	b43_phy_read_log(dev, 0x0723 + core_off);
-	b43_phy_read_log(dev, 0x0735 + core_off);
-	b43_phy_read_log(dev, 0x0737 + core_off);
-	b43_phy_read_log(dev, 0x0738 + core_off);
-	b43_phy_read_log(dev, 0x0727 + core_off);
-	b43_phy_read_log(dev, 0x073c + core_off);
+	/* B2i: save the gain registers */
+	for (i = 0; i < ARRAY_SIZE(b2i_regs); i++)
+		saved[b2i_regs[i] - 0x0720] =
+			b43_phy_read_log(dev, b2i_regs[i] + core_off);
 
 	/* B2j: write-back from the table */
 	for (i = 0; i < ARRAY_SIZE(b43_phy_ac_b2j_ops); i++) {
@@ -7813,8 +7810,9 @@ static void b43_phy_ac_loft_lut_fill(struct b43_wldev *dev)
 
 /*
  * End of a TX calibration: the TX gain of the default index, the RF control
- * overrides 0x0720-0x073e of every active chain back to their defaults, the
- * gate and 0x040f the setup saved, then the commit pulse.
+ * overrides 0x0720-0x073e of every active chain back to what the setup's
+ * cal_rfctrl_core() saved, the gate and 0x040f the setup saved, then the
+ * commit pulse.
  * [capture-ref: router-data/d6220/cold-sweep.zip!cold01-ch36-bw20.txt;
  *   22770-22877, 27560-27667]
  * [capture-ref: router-data/d6220/hot-sweep.zip!segmenti/01-up-ch36-bw20.txt;
@@ -7826,23 +7824,13 @@ static void b43_phy_ac_txcal_restore(struct b43_wldev *dev)
 	b43_phy_ac_txpwr_by_index(dev, B43_PHY_AC_TXPWR_INDEX_DEFAULT);
 	B43_PHY_AC_REQUIRE_HELD(dev, B43_PHY_AC_STATE_MAC_EN);
 
-	static const struct { u16 off; u16 val; } gain_cfg[16] = {
-		{ 0x073e, 0x0000 },
-		{ 0x0721, 0x5000 },
-		{ 0x0729, 0x1000 },
-		{ 0x0720, 0x0180 },
-		{ 0x0728, 0x0880 },
-		{ 0x0724, 0x0000 },
-		{ 0x0736, 0x0000 },
-		{ 0x0723, 0x0000 },
-		{ 0x0735, 0x0000 },
-		{ 0x0737, 0x0000 },
-		{ 0x0738, 0x0000 },
-		{ 0x0727, 0x0004 },
-		{ 0x073c, 0x0000 },
-		{ 0x0725, 0x0600 },
-		{ 0x0739, 0x0000 },
-		{ 0x073a, 0x0180 },
+	/*
+	 * wl writes back whole the values B2h and B2i read (0x0000, 0x5000,
+	 * 0x1000, 0x0180, 0x0880, ... in the captures): pmap #90.
+	 */
+	static const u16 gain_cfg[16] = {
+		0x073e, 0x0721, 0x0729, 0x0720, 0x0728, 0x0724, 0x0736, 0x0723,
+		0x0735, 0x0737, 0x0738, 0x0727, 0x073c, 0x0725, 0x0739, 0x073a,
 	};
 	unsigned int core, k;
 
@@ -7850,8 +7838,9 @@ static void b43_phy_ac_txcal_restore(struct b43_wldev *dev)
 		u16 stride = (u16)(core * 0x200);
 
 		for (k = 0; k < ARRAY_SIZE(gain_cfg); k++)
-			b43_phy_write(dev, gain_cfg[k].off + stride,
-				      gain_cfg[k].val);
+			b43_phy_write(dev, gain_cfg[k] + stride,
+				      dev->phy.ac->rfctrl_saved[core]
+						[gain_cfg[k] - 0x0720]);
 	}
 
 	/* The gate and 0x040f the previous step saved, then the commit pulse. */
@@ -8317,8 +8306,8 @@ static void b43_phy_ac_rxgain_set(struct b43_wldev *dev)
 	unsigned int core, i;
 	u16 lpf;
 
-	/* Header: peek and two MODs of 0x0401. */
-	b43_phy_read_log(dev, B43_PHY_AC_RF_SEQ_MODE);
+	/* Header: a save of 0x0401 for rxgain_restore() (pmap #90), two MODs. */
+	ac->rfseq_mode_saved = b43_phy_read_log(dev, B43_PHY_AC_RF_SEQ_MODE);
 	b43_phy_maskset(dev, B43_PHY_AC_RF_SEQ_MODE, (u16)~0x0007, (u16)ac->coremask);
 	b43_phy_maskset(dev, B43_PHY_AC_RF_SEQ_MODE, (u16)~0x7000, 0x0000);
 
@@ -8614,16 +8603,17 @@ static void rxiqcal_meas_gain_prog_poll(struct b43_wldev *dev, unsigned long oth
 {
 	unsigned int core, n = 0;
 	u8 order[B43_PHY_AC_MAX_CORES];
+	/* 0x?20, 0x?28, 0x?21, 0x?29 as found, put back below (pmap #90) */
+	u16 saved[B43_PHY_AC_MAX_CORES][4];
 
 	for_each_set_bit(core, &others, dev->phy.ac->num_cores) {
 		u16 stride = (u16)(core * 0x200);
 
+		saved[n][0] = b43_phy_read_log(dev, 0x0720 + stride);
+		saved[n][1] = b43_phy_read_log(dev, 0x0728 + stride);
+		saved[n][2] = b43_phy_read_log(dev, 0x0721 + stride);
+		saved[n][3] = b43_phy_read_log(dev, 0x0729 + stride);
 		order[n++] = (u8)core;
-
-		b43_phy_read_log(dev, 0x0720 + stride);
-		b43_phy_read_log(dev, 0x0728 + stride);
-		b43_phy_read_log(dev, 0x0721 + stride);
-		b43_phy_read_log(dev, 0x0729 + stride);
 
 		b43_phy_maskset(dev, 0x0720 + stride, (u16)~0x0001, 0x0001);
 		b43_phy_maskset(dev, 0x0728 + stride, (u16)~0x0001, 0);
@@ -8638,15 +8628,16 @@ static void rxiqcal_meas_gain_prog_poll(struct b43_wldev *dev, unsigned long oth
 
 	/*
 	 * Four writes per chain, in reverse core order: 0x?29, 0x?21, 0x?28,
-	 * 0x?20.
+	 * 0x?20, each the value read above (0x0321, 0x7761, 0x0080, 0x0182 in
+	 * the captures): pmap #90.
 	 */
 	while (n--) {
 		u16 stride = (u16)(order[n] * 0x200);
 
-		b43_phy_write(dev, 0x0729 + stride, 0x0321);
-		b43_phy_write(dev, 0x0721 + stride, 0x7761);
-		b43_phy_write(dev, 0x0728 + stride, 0x0080);
-		b43_phy_write(dev, 0x0720 + stride, 0x0182);
+		b43_phy_write(dev, 0x0729 + stride, saved[n][3]);
+		b43_phy_write(dev, 0x0721 + stride, saved[n][2]);
+		b43_phy_write(dev, 0x0728 + stride, saved[n][1]);
+		b43_phy_write(dev, 0x0720 + stride, saved[n][0]);
 	}
 
 	/* One extra peek of 0x0270. */
@@ -9192,7 +9183,8 @@ static void b43_phy_ac_rxgain_restore(struct b43_wldev *dev)
 	};
 	unsigned int c, i;
 
-	b43_phy_write(dev, B43_PHY_AC_RF_SEQ_MODE, b43_phy_ac_rfseq_mode_all(dev));
+	/* RF_SEQ_MODE as rxgain_set() found it (pmap #90) */
+	b43_phy_write(dev, B43_PHY_AC_RF_SEQ_MODE, dev->phy.ac->rfseq_mode_saved);
 
 	for_each_set_bit(c, &dev->phy.ac->coremask, dev->phy.ac->num_cores) {
 		u16 stride = (u16)(c * 0x200);
