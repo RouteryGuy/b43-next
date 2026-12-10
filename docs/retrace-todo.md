@@ -166,9 +166,8 @@ driver:
   rings.
 - Ring control: on TX b43 programs 2 outstanding reads, 128-byte bursts,
   prefetch 16 and threshold 8, the values bgmac uses for the same engine on
-  Northstar (`dmacontroller_setup()`, corerev 40 and up); on RX it leaves
-  the engine's reset values, 0 on the agcombo before the stock setup. The
-  stock drivers write their
+  Northstar (`dmacontroller_setup()`, corerev 40 and up), and on RX
+  bgmac's 128-byte bursts and prefetch 8. The stock drivers write their
   own: 7.14.43 on the agcombo TX `0x03700841`, RX `0x00500851`, the 6.30
   hybrid TX `0x03780841` and RX `0x036c0851`, so the values follow the
   driver and the host, not the chip. With the agcombo's the DSL-3580L raised
@@ -178,8 +177,8 @@ driver:
   ones have no MAC registers.
 - The receive index: the stock drivers keep it 256 (archer-t5e, 6.30) and
   500 (agcombo, 7.14) descriptors ahead of the engine; b43 gives the engine
-  every buffer but the one before the next it reads (`b43_dma_rx_give()`),
-  on OpenWrt 128 of them (see "On hardware").
+  every buffer of its 256 but the one before the next it reads
+  (`b43_dma_rx_give()`; see "On hardware (DSL-3580L, OpenWrt)").
 - The stock driver reads the receive status twice per frame and the TSF
   once; b43 once and never. On 6.30 the TSF pair (`0x0180`/`0x0184`) also
   comes before every TX descriptor post.
@@ -276,7 +275,7 @@ station (`archer-t5e/mmiotrace.zip`); the field names are `d11.h`'s.
   own key table pointer (`0x0852`, the material at `0x10a4`), and the
   microcode leaves the IV and the MIC in a frame it decrypts, as b43
   assumes on the older cores: mac80211 strips them and traffic flows both
-  ways (see "Throughput" under "On hardware").
+  ways (see "Throughput" under "On hardware (DSL-3580L, OpenWrt)").
 - **Open.** Whether the microcode encrypts a protected management frame:
   mac80211 does those (`IEEE80211_KEY_FLAG_SW_MGMT_TX`). TKIP would need the
   phase 1 key (`TkipPH1Key`), `AMIC` and the RX TKIP table, whose place on
@@ -418,21 +417,22 @@ falls asleep; no test here has shown one lost.
 
 ### HT and VHT
 
-The AC announces HT 20/40 and VHT 80 on 5 GHz (`b43_ac_set_ht_vht_cap()`),
+The AC announces HT 20/40 and VHT 80 on 5 GHz, HT 20/40 on 2.4 GHz and VHT
+there with `vht2g=1` (`b43_ac_set_ht_vht_cap()`),
 from the capabilities of the stock beacon in the agcombo bus capture
 (`ch36.bin`, template RAM through `TPLWRPTR`/`TPLWRDATA`): HT `0x086e`
 (`0x086f`, LDPC added, in its later beacons), MCS `ff ff ff`, TX MCS set not
 defined; VHT `0x0f825832`, MCS 0-9 on three streams both ways. The port
 takes the streams from the SROM `rxchain`, announces A-MPDU as the stock
-beacon does (see "Aggregation"), LDPC reception on HT and VHT as its later
-beacons do, and leaves out what b43 does not do: MPDUs over 3895 bytes,
+beacon does (see "A-MPDU" under "MAC and DMA"), LDPC reception on HT and
+VHT as its later beacons do, and leaves out what b43 does not do: MPDUs over 3895 bytes,
 A-MSDUs inside A-MPDUs and link adaptation. It defines the TX
 MCS set the stock beacon leaves undefined, so that HT MCS go out as well. HT MCS and VHT MCS 0-9 go out on
 as many streams as the board has TX chains, in the layout of the stock
 drivers' own descriptors (`b43_txhdr_ac_ht()`, `b43_txhdr_ac_vht()`, from
 the captures below, the DSL-3580L's 6.30 code and, for HT20, gonsolo's port
-under 832.127). On the board HT20, HT40 and VHT20/40/80 carry traffic
-(see "On hardware"). What is open:
+under 832.127). On the boards HT20, HT40 and VHT20/40/80 carry traffic
+([`ac-phy.md`](ac-phy.md), "On hardware"). What is open:
 
 - **A-MSDUs inside A-MPDUs** are not announced: on a BCM4708 the receive
   path of a three-stream client is CPU-bound with them (`f1e5eee`), and
@@ -571,7 +571,8 @@ under 832.127). On the board HT20, HT40 and VHT20/40/80 carry traffic
     the last block's rate.
   - Not in b43: MAC TX control `0x41c0`/`0x0000`, that is `STMSDU`, `LFRM`,
     `IACK` and `0x0040`, `D11AC_TXC_AMPDU`, "aggregatable" in Broadcom's
-    `d11.h` (b43 does not aggregate); RTS/CTS `0x0905`,
+    `d11.h`, which b43 sets on the MPDUs of a block ack session only;
+    RTS/CTS `0x0905`,
     `USE_RTS` with the 24 Mb/s code (`0x09`) and OFDM, `0x0925` on the last
     block (`0x0a65`, 12 Mb/s, on HT's), where b43 asks for RTS only when
     mac80211 does. On VHT
@@ -694,11 +695,11 @@ under 832.127). On the board HT20, HT40 and VHT20/40/80 carry traffic
   accepts a station's ADDBA and leaves the reordering to mac80211, and
   announces what the stock beacon does (agcombo, 7.14.43): A-MPDU parameters
   `0x1b`, 64 KiB with MPDUs 8 us apart, and the VHT exponent 7 of capabilities
-  `0x0f8259b2`. Not checked on hardware yet, and the rate b43 reports for an
-  MPDU after the first of an A-MPDU, if the hardware gives it no SIG fields,
-  would be MCS 0. The table at word `0x0334` per address match row (enable bit
-  12, a slot in 15:13 into 16-word entries at `[0x58]`) and the frame `0x38`
-  next to it belong to beamforming, not to block ack: they are reached on a
+  `0x0f8259b2`. Open: the rate b43 reports for an MPDU after the first of
+  an A-MPDU, if the hardware gives it no SIG fields, would be MCS 0. The
+  table at word `0x0334` per address match row (enable bit 12, a slot in
+  15:13 into 16-word entries at `[0x58]`) and the frame `0x38` next to it
+  belong to beamforming, not to block ack: they are reached on a
   VHT NDP announcement (`0x15`, control subtype 5), and `0x38` is an action
   no-ack frame, the compressed beamforming report a beamformee sends; the TX
   path uses the same entries by the cache index of its descriptor.
@@ -725,9 +726,9 @@ under 832.127). On the board HT20, HT40 and VHT20/40/80 carry traffic
   reports the four counts, one per rate, to mac80211
   (`b43_fill_txstatus_report()`). The field names are those of
   `TX_STATUS40_*` in Broadcom's `d11.h` (see `PROVENANCE.md`). The second
-  package is read and dropped, the low half of its first word is `0x0001`
-  on every entry. That 784.2 walks the blocks and reports them the same is
-  not in any capture: both above run the hybrid 6.30.223, the driver
+  package carries the block ack bitmap (below), from which
+  `b43_txstatus_mpdu_acked()` counts the acknowledged MPDUs. That 784.2
+  walks the blocks and reports them the same is not in any capture: both above run the hybrid 6.30.223, the driver
   gonsolo's 832.127 comes from; on the DSL-3580L `rc_stats` shows it.
 
   `$TRACES/vd625-agcombo/rxtx-1s-ht-ampdu.zip` (7.14.43.21 and its
@@ -959,8 +960,8 @@ open too.
 
 2.4 GHz runs at 20 and 40 MHz: Andreas has the MacBookAir6,1 associating,
 scanning and passing traffic there, and the EA6900 and the RT-AC66U B1 run
-it as an AP (README, "On hardware"). A band change on a running interface
-is synchronous, inside `b43_op_config()`: the PHY goes through a reset and a full init for the
+it as an AP ([`ac-phy.md`](ac-phy.md), "On hardware"). A band change on
+a running interface is synchronous, inside `b43_op_config()`: the PHY goes through a reset and a full init for the
 new band, the MAC's GMODE and the slot time follow, and DMA, interrupts and
 keys stay (`b43_ac_switch_band()`). The MacBookAir6,1's wl does less in the
 middle of a scan, no PHY reset and some 4400 PHY writes of band setup; the
@@ -1213,7 +1214,7 @@ ucode revision.
   HT40 on 36/40 a station associates, completes the WPA2 4-way handshake at
   the first attempt and carries traffic, with no PHY TX error, no DMA error
   and no restart. The two widths give the same throughput (see
-  "Aggregation" under "HT and VHT").
+  "A-MPDU" under "MAC and DMA").
 - **VHT.** VHT20, VHT40 and VHT80 carry traffic once VHT frames go out as
   single-MPDU A-MPDUs (`B43_TXH_AC_MAC_SVHT`); before that the station
   completed the handshake, sent at the lowest legacy rate, and got no
@@ -1230,15 +1231,15 @@ ucode revision.
   `6362_intr.h` has no other) and frees its TX descriptors only from the
   RX poll: UDP out of the router alone stalls at ~1.5 Mbit/s, TCP flows
   run since their ACKs come in. Measured before TX block ack sessions were
-  taken; the boards measured since are in the README, "On hardware".
+  taken; the boards measured since are in [`ac-phy.md`](ac-phy.md), "On
+  hardware".
 - **RX under traffic.** With 128 slots no `RX descriptor underrun` while
   stations send single frames (the 2026-10-11 log); with A-MPDUs from the
   phone they underrun, so the 816-02 sets 192 over the 32 of OpenWrt's
-  813, between those and upstream's 256, which `b43-next/` and 0002 keep. The
+  813; `b43-next/` keeps upstream's 256. The
   6.30 driver keeps its receive index 256 descriptors ahead of the engine,
   7.14 500. On the AC a slot holds a 3895-byte MPDU and its header, about
-  1.5 MiB for 192. The ring needs no power of two: `next_slot()` wraps at
-  `nr_slots`, and 192 descriptors fill well under a ring page.
+  1 MiB for 256.
 - **Values of the bring-up logs against `cold01-ch36-bw20.txt`**, printed
   since by a `B43_DEBUG` build only. Same as the
   board's own driver: radio `0x040b` reads `0x0169` after power-on, `0x0140`
