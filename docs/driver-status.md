@@ -45,8 +45,7 @@ traffic on the HP 2230. The scores are in
 - TX power: wl's target, 36 qdBm, within what the PA's curve reaches, and
   the LCN-PHY's per-rate offsets from the SROM's rev 9 rates, under Linux's
   regulatory limits rather than wl's locale.
-- No TX A-MPDUs: `b43_ampdu_tx_host()` is false on it, so the TX block ack
-  sessions are refused; RX ones are accepted.
+- TX A-MPDUs built by b43, as on the LCN-PHY, in the BE FIFO the two share.
 - No Bluetooth coexistence.
 
 ### Entry points
