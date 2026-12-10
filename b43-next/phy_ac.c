@@ -8382,23 +8382,22 @@ static const struct b43_phy_ac_rad_mod_op b43_phy_ac_iqcal_config_5g[10] = {
 /*
  * The same ten on 2.4 GHz: 0x0022, 0x003a and 0x0020 where 5 GHz has
  * 0x0023, 0x003d and 0x0021, and the two bits set in 0x0022 are 9 and 7
- * (0x0280 at the end, 0x0201 in 0x0023 on 5 GHz). Only the MacBookAir6,1's
- * 6.30.223 bus captures have it (docs/retrace-todo.md, "2.4 GHz"), which
- * show values and not masks: the masks are the bits seen set, and zero
- * where a MOD writes back the zero the clear above left, which is what
- * every mask there would do.
+ * (0x0280 at the end, 0x0201 in 0x0023 on 5 GHz). The masks are the 5 GHz
+ * table's on the 2.4 GHz registers, except entries 7 and 8: pmap XOR runs
+ * on wl 7.14.164.18 with the R7000's 2.4 GHz radio (b43-next#90), the same
+ * on all three cores and all six loopbacks of the capture.
  */
 static const struct b43_phy_ac_rad_mod_op b43_phy_ac_iqcal_config_2g[10] = {
-	{ 0x0022, 0x0000, 0x0000 },
-	{ 0x003a, 0x0000, 0x0000 },
-	{ 0x0022, 0x0000, 0x0000 },
-	{ 0x0022, 0x0000, 0x0000 },
-	{ 0x0020, 0x0000, 0x0000 },
+	{ 0x0022, 0x0100, 0x0000 },
+	{ 0x003a, 0x0010, 0x0000 },
+	{ 0x0022, 0x0020, 0x0000 },
+	{ 0x0022, 0x0040, 0x0000 },
+	{ 0x0020, 0x0020, 0x0000 },
 	{ 0x0020, 0x0004, 0x0004 },
 	{ 0x0022, 0x0200, 0x0200 },
 	{ 0x0022, 0x0080, 0x0080 },
-	{ 0x0020, 0x0000, 0x0000 },
-	{ 0x0022, 0x0000, 0x0000 },
+	{ 0x0020, 0x0003, 0x0000 },
+	{ 0x0022, 0x0006, 0x0000 },
 };
 
 /*
