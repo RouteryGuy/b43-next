@@ -858,8 +858,8 @@ void b43_radio_2069_init(struct b43_wldev *dev)
 	b43_phy_write(dev, 0x0416, 0x000d);
 
 	b43_phy_write(dev, 0x0728, saved_728 & 0x7e7f);
-	b43_phy_read_log(dev, 0x0720);
-	b43_phy_write(dev, 0x0720, 0x03ff);
+	/* bits 8:7 set, the rest as read (0x03ff in the captures): pmap #90 */
+	b43_phy_write(dev, 0x0720, b43_phy_read_log(dev, 0x0720) | 0x0180);
 	b43_phy_maskset(dev, B43_PHY_AC_RFCTL_CMD, (u16)~0x03c7, 0x0000);
 
 	b43_phy_maskset(dev, B43_PHY_AC_RFCTL_CMD, (u16)~0x03c7, 0x0001);
@@ -5869,8 +5869,9 @@ static void b43_phy_ac_rxgain_init(struct b43_wldev *dev, unsigned int core)
 	u16 lna1_idx = fill_02[0];
 	u16 hdr_arr[2] = { hdr_val, hdr_val };
 
-	b43_phy_read_log(dev, 0x073e + ps);
-	b43_phy_write(dev,    0x073e + ps, 0x0000);
+	/* bits 10 and 7:6 cleared, the rest as read: pmap #90 */
+	b43_phy_write(dev,    0x073e + ps,
+		      b43_phy_read_log(dev, 0x073e + ps) & ~0x04c0);
 	b43_phy_maskset(dev,  0x06f9 + ps, (u16)~0x7f00,
 			(u16)((gainctx << 8) & 0x7f00));
 	b43_phy_maskset(dev,  0x06f9 + ps, (u16)~0x007f, lna1_idx & 0x007f);
@@ -6835,8 +6836,11 @@ static void b43_phy_ac_switch_analog_once(struct b43_wldev *dev, bool on,
 	 * chan-select bit 1 cleared and 0x0417/0x0416 put back. The first five
 	 * reads are the registers the bank then masks through the 0x17xx
 	 * override page (0x1739/0x173a/0x1725/0x1729/0x1721). Only 0x0417 and
-	 * 0x0416 are restored; the other eight are read because the capture
-	 * reads them.
+	 * 0x0416 are restored. In pmap's runs (#90) the bank's 0x17xx writes
+	 * stay constant with the reads changed and the attach writes none of
+	 * the seven 0x07xx registers; the 0x17xx values derived from
+	 * 0x0725/0x073a are b43_phy_ac_mode_init()'s. Whether a later write
+	 * puts one of the seven back cannot be told from the later reads.
 	 */
 	b43_phy_read_log(dev, B43_PHY_AC_AFE_C1_OVER);
 	b43_phy_read_log(dev, 0x073a);
