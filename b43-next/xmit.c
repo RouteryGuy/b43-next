@@ -1756,14 +1756,15 @@ static bool b43_ht_sig_crc_valid(const u8 *plcp)
 
 /*
  * Whether the HT-SIG's own CRC, not PHY RX status 0, judges the PLCP of an
- * HT frame: where the microcode gave no PHY RX status, and on the LCN-PHY,
- * which sets PLCPFV on intact HT frames too (HT-SIG CRC good, the frame
- * acknowledged and decrypted by the microcode).
+ * HT frame: where the microcode gave no PHY RX status, and on the LCN and
+ * LCN40 PHYs, which set PLCPFV on intact HT frames too (HT-SIG CRC good, the
+ * frame acknowledged and decrypted by the microcode).
  */
 static bool b43_rx_ht_sig_by_crc(struct b43_wldev *dev, u32 macstat)
 {
 	return !(macstat & B43_RX_MAC_RXST_VALID) ||
-	       dev->phy.type == B43_PHYTYPE_LCN;
+	       dev->phy.type == B43_PHYTYPE_LCN ||
+	       dev->phy.type == B43_PHYTYPE_LCN40;
 }
 
 static const u8 *b43_rx_ht_plcp(struct b43_wldev *dev, const u8 *plcp,
