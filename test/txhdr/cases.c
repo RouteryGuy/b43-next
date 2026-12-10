@@ -565,6 +565,40 @@ static void rates_ok(void)
 	}
 }
 
+/*
+ * The rate the AC cores' RX path reads from a received HT-SIG and VHT-SIG-A:
+ * HT MCS 77-127 and VHT MCS 10-15 are reserved, and give -1 (the frame is
+ * dropped) rather than an index mac80211 warns on.
+ */
+static void rx_rates(void)
+{
+	static const u8 ht_mcs[] = { 0, 15, 23, 31, 76, 77, 103, 127 };
+	static const u8 vht_mcs[] = { 0, 9, 10, 15 };
+	struct ieee80211_rx_status st;
+	struct b43_plcp_hdr6 plcp;
+	char name[48], text[32];
+	unsigned int i;
+	int idx;
+
+	for (i = 0; i < ARRAY_SIZE(ht_mcs) + ARRAY_SIZE(vht_mcs); i++) {
+		bool vht = i >= ARRAY_SIZE(ht_mcs);
+		u8 mcs = vht ? vht_mcs[i - ARRAY_SIZE(ht_mcs)] : ht_mcs[i];
+
+		memset(&plcp, 0, sizeof(plcp));
+		memset(&st, 0, sizeof(st));
+		if (vht)
+			plcp.raw[3] = mcs << 4;
+		else
+			plcp.raw[0] = mcs;
+		idx = b43_ac_hdr_784.rx_rate(&plcp, vht ? B43_RX_PHYST0_VHT :
+					     B43_RX_PHYST0_HT, true, &st);
+		snprintf(name, sizeof(name), "ac rx_rate %s mcs %u",
+			 vht ? "vht" : "ht", mcs);
+		snprintf(text, sizeof(text), "%d enc %u", idx, st.encoding);
+		txhdr_text(name, text);
+	}
+}
+
 void txhdr_run(void)
 {
 	unsigned int i;
@@ -582,4 +616,5 @@ void txhdr_run(void)
 			ampdu_limits();
 		rates_ok();
 	}
+	rx_rates();
 }

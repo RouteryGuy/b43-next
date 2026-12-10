@@ -2494,3 +2494,15 @@ ac-5g80 rates_ok 41/0x300: 000000000000000
 ac-5g80 rates_ok 55/0x100: 000000000000000
 ac-5g80 rates_ok 27/0x100: 000000000000000
 ac-5g80 rates_ok 25/0x500: 000000000000000
+ac rx_rate ht mcs 0: 0 enc 1
+ac rx_rate ht mcs 15: 15 enc 1
+ac rx_rate ht mcs 23: 23 enc 1
+ac rx_rate ht mcs 31: 31 enc 1
+ac rx_rate ht mcs 76: 76 enc 1
+ac rx_rate ht mcs 77: -1 enc 0
+ac rx_rate ht mcs 103: -1 enc 0
+ac rx_rate ht mcs 127: -1 enc 0
+ac rx_rate vht mcs 0: 0 enc 2
+ac rx_rate vht mcs 9: 9 enc 2
+ac rx_rate vht mcs 10: -1 enc 0
+ac rx_rate vht mcs 15: -1 enc 0
