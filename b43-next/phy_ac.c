@@ -844,26 +844,28 @@ void b43_radio_2069_init(struct b43_wldev *dev)
 	u16 saved_728;
 
 	saved_728 = b43_phy_read_log(dev, 0x0728);
-	/* Read before the writes below, which are absolute. */
-	b43_phy_read_log(dev, B43_PHY_AC_RFCTL_CMD);
+	/*
+	 * The writes of 0x0408 below force bits 9:6 and 2:0 only and keep the
+	 * rest as read (0x0c00 in the captures): pmap XOR runs, #90.
+	 */
 
 	/* --- Prologue: PHY register writes --- */
 	b43_phy_write(dev, 0x0415, 0x0000);
 	b43_phy_write(dev, 0x040e, 0x0000);
 	b43_phy_write(dev, 0x040c, 0x2000);
-	b43_phy_write(dev, B43_PHY_AC_RFCTL_CMD, 0x0c00);
+	b43_phy_maskset(dev, B43_PHY_AC_RFCTL_CMD, (u16)~0x03c7, 0x0000);
 	b43_phy_write(dev, 0x0417, 0x0000);
 	b43_phy_write(dev, 0x0416, 0x000d);
 
 	b43_phy_write(dev, 0x0728, saved_728 & 0x7e7f);
 	b43_phy_read_log(dev, 0x0720);
 	b43_phy_write(dev, 0x0720, 0x03ff);
-	b43_phy_write(dev, B43_PHY_AC_RFCTL_CMD, 0x0c00);
+	b43_phy_maskset(dev, B43_PHY_AC_RFCTL_CMD, (u16)~0x03c7, 0x0000);
 
-	b43_phy_write(dev, B43_PHY_AC_RFCTL_CMD, 0x0c01);
+	b43_phy_maskset(dev, B43_PHY_AC_RFCTL_CMD, (u16)~0x03c7, 0x0001);
 	/* Hold armed 1032us for the RF/analog lock to complete. */
 	fsleep(1032);
-	b43_phy_write(dev, B43_PHY_AC_RFCTL_CMD, 0x0c00);
+	b43_phy_maskset(dev, B43_PHY_AC_RFCTL_CMD, (u16)~0x03c7, 0x0000);
 
 	if (dev->phy.radio_rev == 4)
 		r2069_upload_inittabs(dev);
@@ -903,12 +905,12 @@ void b43_radio_2069_init(struct b43_wldev *dev)
 
 	/* --- Epilogue, the same on every chip --- */
 	b43_radio_mask(dev, 0x040c, (u16)~0x0010);
-	b43_phy_write(dev, B43_PHY_AC_RFCTL_CMD, 0x0c06);
+	b43_phy_maskset(dev, B43_PHY_AC_RFCTL_CMD, (u16)~0x03c7, 0x0006);
 	fsleep(100);
 	b43_radio_set(dev, 0x040c, 0x0010);
 	b43_phy_write(dev, 0x0417, 0x000d);
 	fsleep(100);
-	b43_phy_write(dev, B43_PHY_AC_RFCTL_CMD, 0x0c02);
+	b43_phy_maskset(dev, B43_PHY_AC_RFCTL_CMD, (u16)~0x03c7, 0x0002);
 	b43_phy_write(dev, 0x0728, saved_728 | 0x0180);
 	b43_phy_write(dev, 0x0417, 0x0004);
 	b43_phy_write(dev, 0x0728, saved_728 & 0xfeff);
@@ -1942,17 +1944,22 @@ static void b43_phy_ac_classctl_write(struct b43_wldev *dev, bool arm)
 	 * with 0x0df7 there, arms with 0x0df4 as on 5 GHz. Without it no CCK
 	 * frame is received, beacons and probe responses at 1 Mb/s among them.
 	 */
-	u16 val = B43_PHY_AC_CLASSCTL_FIXED | B43_PHY_AC_CLASSCTL_BW20 |
-		  B43_PHY_AC_CLASSCTL_WAITEDEN;
+	u16 val = B43_PHY_AC_CLASSCTL_WAITEDEN;
 
 	if (!arm) {
 		val |= B43_PHY_AC_CLASSCTL_OFDMEN;
 		if (b43_current_band(dev->wl) == NL80211_BAND_2GHZ)
 			val |= B43_PHY_AC_CLASSCTL_CCKEN;
 	}
-	if (b43_ppr_bw(phy_ac->cal_width) != B43_PPR_BW_20)
-		val &= ~B43_PHY_AC_CLASSCTL_BW20;
-	b43_phy_write(dev, B43_PHY_AC_CLASSCTL, val);
+	/*
+	 * wl forces the three enables only and keeps the rest of the register
+	 * (pmap XOR runs, #90): BW20 is the width's own write in
+	 * coeff_bank_init(), the other bits stay as the PHY holds them.
+	 */
+	b43_phy_maskset(dev, B43_PHY_AC_CLASSCTL,
+			(u16)~(B43_PHY_AC_CLASSCTL_CCKEN |
+			       B43_PHY_AC_CLASSCTL_OFDMEN |
+			       B43_PHY_AC_CLASSCTL_WAITEDEN), val);
 	phy_ac->status_mask = (phy_ac->status_mask & ~B43_PHY_AC_STATE_RX_ANY) |
 			      (arm ? B43_PHY_AC_STATE_RX_WAITED
 				   : (B43_PHY_AC_STATE_RX_WAITED |
@@ -3021,10 +3028,9 @@ static void b43_phy_ac_channel_switch_prep(struct b43_wldev *dev)
 	 * peek matches all of them.
 	 */
 	{
+		/* the three enables only, the rest kept (pmap #90) */
 		u16 cur = b43_phy_read_log(dev, B43_PHY_AC_CLASSCTL);
-		u16 next = (cur & B43_PHY_AC_CLASSCTL_BW20) |
-			   B43_PHY_AC_CLASSCTL_FIXED |
-			   B43_PHY_AC_CLASSCTL_WAITEDEN;
+		u16 next = (cur & ~0x0007) | B43_PHY_AC_CLASSCTL_WAITEDEN;
 
 		b43dbg(dev->wl,
 		       "phy-ac: channel_switch_prep CLASSCTL 0x%04x -> 0x%04x\n",
