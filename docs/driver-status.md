@@ -34,9 +34,10 @@ traffic on the HP 2230. The scores are in
 
 - Init, channel switch, watchdog and down as wl's on that board, op for op,
   and its calibrations: RC, temperature and TSSI senses, TX I/Q-LO, PAPD.
-- On hardware, RX at 20 MHz works. TX, and 40 MHz either way, are to be
-  tested: at 40 MHz the init matches wl's bus only up to the driver's and
-  the locale's differences.
+- On hardware, at 20 MHz, TX and RX work, HT with A-MPDUs included: as an
+  AP with a phone, about 45 Mbit/s of TCP either way. 40 MHz is to be
+  tested: there the init matches wl's bus only up to the driver's and the
+  locale's differences.
 - 2.4 GHz only: `op_switch_channel()` returns `-EINVAL` on another band.
 - The board: `op_allocate()` refuses a SPROM other than rev 9 or 10
   (`-ENODEV`) and warns on the values b43 does not follow (`aa2g` other than
