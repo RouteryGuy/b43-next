@@ -559,6 +559,9 @@ struct b43_phy_ac {
 	 */
 	u16 rate_po_ofdm[8];
 	u16 rate_po_cck;
+	/* 0x?678 as read before bit 0 is cleared: txcal_setup (B2c) and cal_chain_restore (3h); pmap #90 */
+	u16 r0678_txcal[3];
+	u16 r0678_rxgain[3];
 	/* The beacon goes out at a CCK rate, see op_beacon_rate_set(). */
 	bool beacon_cck;
 	/* The same field for VHT MCS 0-9, by width (20, 40, 80 MHz). */
