@@ -103,6 +103,10 @@ $(error b43-next: B43_NEXT_DFS=y needs a kernel with CFG80211_CERTIFICATION_ONUS
 endif
 b43n-opts += DFS
 endif
+# Channel switch announcements in AP mode (hostapd's chan_switch).
+ifeq ($(B43_NEXT_CSA),y)
+b43n-opts += CSA
+endif
 
 $(foreach o,$(ssbn-opts),$(eval CONFIG_SSBN_$(o) := y))
 $(foreach o,$(bcmn-opts),$(eval CONFIG_BCMN_$(o) := y))

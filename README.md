@@ -39,6 +39,8 @@ computed and read back, its last value or a ring of the last ones, and
 `cal/all` every entry in the order it was reported. `B43_NEXT_DFS=y`, on a kernel with
 CFG80211_CERTIFICATION_ONUS, lets an AP on the AC-PHY run on radar
 channels (tested on the RT-AC66U B1 only, not a certified detector).
+`B43_NEXT_CSA=y` lets an AP switch channels with channel switch
+announcements (hostapd's `chan_switch`).
 `B43_NEXT_KERNEL_BUS=y` builds the driver alone, on the kernel's bcma and
 ssb instead of its own copies (bcma-next, ssb-next), for the buses the
 kernel has: the cores then come from the kernel's bus, the SoC's own
