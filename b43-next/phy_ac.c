@@ -222,6 +222,7 @@ static void b43_phy_ac_op_prepare_structs(struct b43_wldev *dev)
 	struct b43_phy_ac *phy_ac = dev->phy.ac;
 	bool attached;
 	u16 pmu_req;
+	unsigned int i;
 
 	/*
 	 * b43_wireless_core_init() calls this on every ifconfig up, but some
@@ -240,6 +241,9 @@ static void b43_phy_ac_op_prepare_structs(struct b43_wldev *dev)
 
 	phy_ac->attach_preamble_done = attached;
 	phy_ac->status_mask = pmu_req;
+	/* 0x?678 as every capture reads it, until the first save */
+	for (i = 0; i < ARRAY_SIZE(phy_ac->r0678_txcal); i++)
+		phy_ac->r0678_txcal[i] = phy_ac->r0678_rxgain[i] = 0x0008;
 }
 
 /*
@@ -1753,8 +1757,10 @@ static void b43_phy_ac_prb_rsp_rate_po(struct b43_wldev *dev,
 
 		if (!cck)
 			ac->rate_po_ofdm[r->idx] = val;
-		b43_shm_read16(dev, B43_SHM_SHARED, cell);
-		b43_shm_write16(dev, B43_SHM_SHARED, cell, val);
+		/* wl writes bits 8:3 only, keeping the rest (pmap #90) */
+		b43_shm_write16(dev, B43_SHM_SHARED, cell,
+				(b43_shm_read16(dev, B43_SHM_SHARED, cell) &
+				 0xfe07) | (val & 0x01f8));
 	}
 
 	b43_phy_ac_vht_rate_po(dev);
@@ -2054,7 +2060,8 @@ static void b43_phy_ac_meas_ctl_restore(struct b43_wldev *dev,
 {
 	b43_phy_write(dev, 0x0394, ctl->r0394);
 	b43_phy_write(dev, 0x0393, ctl->r0393);
-	b43_phy_maskset(dev, 0x040f, (u16)~0x0200, ctl->r040f & 0x0200);
+	/* wl puts back the whole register, not bit 9 only (pmap #90) */
+	b43_phy_write(dev, 0x040f, ctl->r040f);
 }
 
 /*
@@ -2098,7 +2105,7 @@ static void b43_phy_ac_idle_tssi_meas(struct b43_wldev *dev)
 	struct b43_phy_ac *ac = dev->phy.ac;
 	/* Each chain's state, saved before the measurement and put back. */
 	struct {
-		u16 r747, r732, r733, r734, r727, r73c;
+		u16 r747, r732, r733, r734, r722, r727, r73c;
 		u16 r739, r73a, r725, r4e, r166;
 		u16 inner;
 	} st[B43_PHY_AC_MAX_CORES] = { 0 };
@@ -2169,7 +2176,7 @@ static void b43_phy_ac_idle_tssi_meas(struct b43_wldev *dev)
 			st[c].r732 = b43_phy_read(dev, 0x0732 + s);
 			st[c].r733 = b43_phy_read(dev, 0x0733 + s);
 			st[c].r734 = b43_phy_read(dev, 0x0734 + s);
-			b43_phy_read_log(dev, 0x0722 + s);
+			st[c].r722 = b43_phy_read(dev, 0x0722 + s);
 			st[c].r727 = b43_phy_read(dev, 0x0727 + s);
 			st[c].r73c = b43_phy_read(dev, 0x073c + s);
 		}
@@ -2251,9 +2258,11 @@ static void b43_phy_ac_idle_tssi_meas(struct b43_wldev *dev)
 			u32 sum = 0;
 
 			for (i = 0; i < passes; i++) {
-				b43_phy_read_log(dev, 0x0393);
+				/* wl sets bit 15 on the value read (pmap, #90) */
+				u16 r0393 = b43_phy_read(dev, 0x0393);
+
 				b43_phy_write(dev, 0x0394, 0x0110 | core);
-				b43_phy_write(dev, 0x0393, 0x8000);
+				b43_phy_write(dev, 0x0393, r0393 | 0x8000);
 
 				r013 = b43_phy_read(dev, 0x0013);
 				r012 = b43_phy_read(dev, 0x0012);
@@ -2278,8 +2287,8 @@ static void b43_phy_ac_idle_tssi_meas(struct b43_wldev *dev)
 		b43_phy_ac_cca_pulse(dev);
 
 		/*
-		 * Put every chain back as it was. 0x0722 is the one cleared
-		 * rather than restored. 0x0734 is what it was read as: 0x0000
+		 * Put every chain back as it was, 0x0722 too (wl saves and
+		 * restores it like the others, pmap #90). 0x0734 is what it was read as: 0x0000
 		 * on the d6220, 0x0029 on the tg789vac.
 		 */
 		for_each_set_bit(c, &ac->coremask, ac->num_cores) {
@@ -2288,7 +2297,7 @@ static void b43_phy_ac_idle_tssi_meas(struct b43_wldev *dev)
 			b43_phy_write(dev, 0x0732 + s, st[c].r732);
 			b43_phy_write(dev, 0x0733 + s, st[c].r733);
 			b43_phy_write(dev, 0x0747 + s, st[c].r747);
-			b43_phy_write(dev, 0x0722 + s, 0x0000);
+			b43_phy_write(dev, 0x0722 + s, st[c].r722);
 			b43_phy_write(dev, 0x0734 + s, st[c].r734);
 			b43_phy_write(dev, 0x0727 + s, st[c].r727);
 			b43_phy_write(dev, 0x073c + s, st[c].r73c);
@@ -3802,11 +3811,11 @@ static void b43_phy_ac_set_pdet_on_reset(struct b43_wldev *dev, bool full)
 {
 	B43_AC_FN();
 	/*
-	 * The stock driver reads 0x0550 before overwriting it, at both call
-	 * sites (op_init and set_channel); where the value goes is not known.
+	 * The stock driver sets 0x0ffd on the value read (it keeps bits 15:12
+	 * and 1), at both call sites (op_init and set_channel): pmap XOR runs
+	 * on wl 7.14.164.18 (#90).
 	 */
-	b43_phy_read_log(dev, 0x0550);
-	b43_phy_write(dev, 0x0550, 0x0ffd);
+	b43_phy_set(dev, 0x0550, 0x0ffd);
 	b43_phy_maskset(dev, 0x0551, (u16)~0x000f, 0x000f);
 	b43_phy_maskset(dev, 0x0551, (u16)~0x00f0, 0x00f0);
 	b43_phy_write(dev, 0x0552, 0x0001);
@@ -5879,8 +5888,8 @@ static void b43_phy_ac_chanspec_tail(struct b43_wldev *dev)
 
 	b43_phy_ac_crs_write(dev, crs_idx, true, true);
 
-	b43_phy_read_log(dev, 0x03a9);
-	b43_phy_maskset(dev, 0x03a9, (u16)~0x007f, 0x0000);
+	/* wl clears bit 6 only (keeps 0xffbf), pmap #90 */
+	b43_phy_mask(dev, 0x03a9, (u16)~0x0040);
 	b43_phy_maskset(dev, 0x03a9, (u16)~0x0800, 0x0000);
 
 	for (i = 0; i < ARRAY_SIZE(post_bw1f_raw); i++)
@@ -6311,10 +6320,12 @@ static void b43_phy_ac_tempsense_chain(struct b43_wldev *dev, u8 core)
 	};
 	u16 s = (u16)(core * 0x200);
 	unsigned int k, i;
+	u16 r0393;
 
-	b43_phy_read_log(dev, 0x0393);
+	/* wl sets bit 15 on the value read (pmap, #90) */
+	r0393 = b43_phy_read(dev, 0x0393);
 	b43_phy_write(dev, 0x0394, (u16)(0x0110 | core));
-	b43_phy_write(dev, 0x0393, 0x8000);
+	b43_phy_write(dev, 0x0393, r0393 | 0x8000);
 
 	for (k = 0; k < ARRAY_SIZE(step); k++) {
 		b43_radio_maskset(dev, 0x016e + s, (u16)~0x0002, 0x0002);
@@ -7421,11 +7432,12 @@ static void b43_phy_ac_txcal_setup(struct b43_wldev *dev)
 	 * B2c: bit 0 of 0x?678 cleared on all three cores with no coremask
 	 * check, like clip_det() on 0x?d4.
 	 */
-	b43_phy_read_log(dev, 0x0678);
+	/* the peeks are saves: 3f puts these values back (pmap #90) */
+	dev->phy.ac->r0678_txcal[0] = b43_phy_read(dev, 0x0678);
 	b43_phy_maskset(dev, 0x0678, (u16)~0x0001, 0);
-	b43_phy_read_log(dev, 0x0878);
+	dev->phy.ac->r0678_txcal[1] = b43_phy_read(dev, 0x0878);
 	b43_phy_maskset(dev, 0x0878, (u16)~0x0001, 0);
-	b43_phy_read_log(dev, 0x0a78);
+	dev->phy.ac->r0678_txcal[2] = b43_phy_read(dev, 0x0a78);
 	b43_phy_maskset(dev, 0x0a78, (u16)~0x0001, 0);
 
 	/* B2d */
@@ -7955,9 +7967,13 @@ static void b43_phy_ac_cal_chain_restore(struct b43_wldev *dev, bool with_tune)
 
 	b43_phy_write(dev, 0x0339, 0x0fff);
 
-	/* 3f: 0x?78 = 0x0008 on every silicon core */
+	/*
+	 * 3f: 0x?78 put back as txcal_setup()'s B2c read it (0x0008 in the
+	 * captures; wl writes the value read, pmap #90)
+	 */
 	for (core = 0; core < dev->phy.ac->num_cores; core++)
-		b43_phy_write(dev, 0x0678 + core * 0x200, 0x0008);
+		b43_phy_write(dev, 0x0678 + core * 0x200,
+			      dev->phy.ac->r0678_txcal[core]);
 
 	/* 3g: read the chains' gain curve entries, full variant only. */
 	if (with_tune) {
@@ -7967,7 +7983,8 @@ static void b43_phy_ac_cal_chain_restore(struct b43_wldev *dev, bool with_tune)
 		for (core = 0; core < dev->phy.ac->num_cores; core++) {
 			u16 reg = 0x0678 + core * 0x200;
 
-			b43_phy_read_log(dev, reg);
+			/* a save: rxgain_restore() puts it back (pmap #90) */
+			dev->phy.ac->r0678_rxgain[core] = b43_phy_read(dev, reg);
 			b43_phy_maskset(dev, reg, (u16)~0x0001, 0);
 		}
 	}
@@ -9286,7 +9303,8 @@ static void b43_phy_ac_rxgain_restore(struct b43_wldev *dev)
 		for (i = 0; i < ARRAY_SIZE(reset_regs); i++)
 			b43_phy_write(dev,
 				      (u16)(reset_regs[i] + stride),
-				      reset_regs[i] == 0x0678 ? 0x0008 :
+				      reset_regs[i] == 0x0678 ?
+				      dev->phy.ac->r0678_rxgain[c] :
 				      b43_phy_ac_rxgain_cfg_saved(dev->phy.ac, c,
 								  reset_regs[i]));
 	}
@@ -10685,7 +10703,7 @@ static int b43_phy_ac_op_switch_channel(struct b43_wldev *dev, unsigned int new_
 		const struct b43_actab_nshp *t =
 			b43_current_band(dev->wl) == NL80211_BAND_2GHZ ?
 			&b43_actab_nshp_2g : &b43_actab_nshp_5g;
-		u16 saved, inner;
+		u16 saved, inner, r016c;
 		unsigned int core;
 
 		/*
@@ -10694,7 +10712,7 @@ static int b43_phy_ac_op_switch_channel(struct b43_wldev *dev, unsigned int new_
 		 */
 		saved = b43_phy_ac_tbl_write_lock(dev);
 
-		b43_phy_read_log(dev, 0x016c);                        /* peek */
+		r016c = b43_phy_read(dev, 0x016c);                    /* save */
 		b43_phy_maskset(dev, 0x016c, (u16)~0x0040, 0x0040);
 
 		/*
@@ -10758,8 +10776,11 @@ static int b43_phy_ac_op_switch_channel(struct b43_wldev *dev, unsigned int new_
 			b43_actab_read_log(dev, tb, 0x0070, 8);
 		}
 
-		/* Close phase 1: the 0x016c enable, then its lock. */
-		b43_phy_write(dev, 0x016c, 0x0000);
+		/*
+		 * Close phase 1: 0x016c put back as saved (wl writes back the
+		 * value read, pmap #90), then its lock.
+		 */
+		b43_phy_write(dev, 0x016c, r016c);
 		b43_phy_ac_tbl_write_unlock(dev, saved);
 	}
 
