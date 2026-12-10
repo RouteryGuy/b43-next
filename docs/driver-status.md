@@ -46,6 +46,8 @@ traffic on the HP 2230. The scores are in
   the LCN-PHY's per-rate offsets from the SROM's rev 9 rates, under Linux's
   regulatory limits rather than wl's locale.
 - TX A-MPDUs built by b43, as on the LCN-PHY, in the BE FIFO the two share.
+- RX A-MSDUs joined from the microcode's pieces as the LCN-PHY's, up to the
+  3839 bytes it announces.
 - No Bluetooth coexistence.
 
 ### Entry points

@@ -1936,13 +1936,14 @@ static unsigned int b43_rx_amsdu_len(const struct sk_buff *head,
  * The BCM43227 does the same outside A-MPDUs, but each of its pieces has
  * padding of its own, and only the last one carries the status of the
  * whole frame. There the MPDU goes on under the last piece's receive
- * header, if it is as long as its PLCP header says. The LCN-PHY's are taken
- * as the BCM43227's: its first piece carries neither the PHY RX status nor
- * the response bit.
+ * header, if it is as long as its PLCP header says. The LCN and LCN40 PHYs'
+ * are taken as the BCM43227's: the LCN-PHY's first piece carries neither the
+ * PHY RX status nor the response bit.
  */
 static bool b43_rx_amsdu_by_last(struct b43_wldev *dev)
 {
-	return dev->phy.nphy_ht || dev->phy.type == B43_PHYTYPE_LCN;
+	return dev->phy.nphy_ht || dev->phy.type == B43_PHYTYPE_LCN ||
+	       dev->phy.type == B43_PHYTYPE_LCN40;
 }
 
 static struct sk_buff *b43_rx_amsdu(struct b43_wldev *dev,
@@ -2054,7 +2055,8 @@ void b43_rx(struct b43_wldev *dev, struct sk_buff *skb, const void *_rxhdr)
 
 	if (fh->rx_amsdu &&
 	    (b43_nphy_ht_enabled(dev) || dev->phy.type == B43_PHYTYPE_HT ||
-	     (dev->phy.type == B43_PHYTYPE_LCN && ht) ||
+	     ((dev->phy.type == B43_PHYTYPE_LCN ||
+	       dev->phy.type == B43_PHYTYPE_LCN40) && ht) ||
 	     !fh->rx_amsdu_ht_only) &&
 	    (get_unaligned_le32(b43_rxhdr_at(rxhdr, fh->rx_mac_status)) &
 	     B43_RX_MAC_AMSDU)) {
