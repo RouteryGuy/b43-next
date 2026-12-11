@@ -42,6 +42,7 @@
 #define SSBN_CHIPPACK_BCM4712S SSB_CHIPPACK_BCM4712S
 #define ssbn_commit_settings ssb_commit_settings
 #define SSBN_DEV_80211 SSB_DEV_80211
+#define SSBN_DEV_PCI SSB_DEV_PCI
 #define ssbn_device ssb_device
 #define SSBN_DEVICE SSB_DEVICE
 #define ssbn_device_disable ssb_device_disable
