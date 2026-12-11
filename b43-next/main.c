@@ -8365,6 +8365,7 @@ static int b43_one_core_attach(struct b43_bus_dev *dev, struct b43_wl *wl)
 	b43_set_status(wldev, B43_STAT_UNINIT);
 	wldev->bad_frames_preempt = modparam_bad_frames_preempt;
 	INIT_LIST_HEAD(&wldev->list);
+	init_completion(&wldev->fw_load_complete);
 	ratelimit_state_init(&wldev->txerr_dump_rs,
 			     B43_AC_TXERR_DUMP_INTERVAL, 1);
 	ratelimit_set_flags(&wldev->txerr_dump_rs, RATELIMIT_MSG_ON_RELEASE);
@@ -8445,8 +8446,8 @@ static void b43_reg_notifier(struct wiphy *wiphy,
 
 /*
  * An address from the firmware node (mac-address, local-mac-address or an
- * NVMEM cell) overrides the SPROM one. A card on a PCI bus has no node of
- * its own, so the node of the PCI device it sits on is tried as well.
+ * NVMEM cell) overrides the SPROM one. A core without a node of its own,
+ * such as one on a PCI bus, takes the node of its parent device.
  */
 static int b43_get_mac_address(struct b43_bus_dev *dev, u8 *mac)
 {
